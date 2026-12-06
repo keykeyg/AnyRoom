@@ -17,8 +17,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "Chiaki",
-            url: "https://github.com/keykeyg/AnyRoom/releases/download/chiaki-tvos-ca87a49-r7/Chiaki.xcframework.zip",
-            checksum: "aabfbcd9715a7894778b56c147a4c74781f9cbeafbd9018d0fb1df8459efd9ff"
+            url: "https://github.com/keykeyg/AnyRoom/releases/download/chiaki-tvos-ca87a49-r8/Chiaki.xcframework.zip",
+            checksum: "4bedb4c9b2a8b775605cc924882cf541c48cabe4043ec80f4d86bcdbc5f1796f"
         ),
         .target(
             name: "ChiakiBridge",
