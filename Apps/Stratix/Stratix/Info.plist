@@ -36,6 +36,8 @@
 	<string>Stratix connects to your Xbox on the local network for xHome streaming.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Stratix uses audio access for game streaming voice and WebRTC media initialization.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
