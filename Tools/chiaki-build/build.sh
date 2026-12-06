@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds chiaki-lib (Pylux fork) + its static dependencies for tvOS device and tvOS arm64 simulator,
+# Builds chiaki-lib (Pylux fork) + its static dependencies for tvOS and iOS (device + arm64 simulator each),
 # and packs them as Chiaki.xcframework.
 #   build.sh <pylux-source> <ios.toolchain.cmake> <out-dir>
 # Runs on a macOS runner (see .github/workflows/chiaki-tvos.yml).
@@ -33,6 +33,9 @@ build_platform() {
 
 build_platform TVOS
 build_platform SIMULATORARM64_TVOS
+# iPhone (and the iPhone Duo): device and Apple-silicon simulator.
+build_platform OS64
+build_platform SIMULATORARM64
 
 # Public headers: the library's own include tree plus the headers CMake generates (config.h, version.h).
 HDR="$OUT/include"
@@ -59,6 +62,8 @@ rm -rf "$OUT/Chiaki.xcframework"
 xcodebuild -create-xcframework \
   -library "$OUT/libchiaki-TVOS.a" -headers "$HDR" \
   -library "$OUT/libchiaki-SIMULATORARM64_TVOS.a" -headers "$HDR" \
+  -library "$OUT/libchiaki-OS64.a" -headers "$HDR" \
+  -library "$OUT/libchiaki-SIMULATORARM64.a" -headers "$HDR" \
   -output "$OUT/Chiaki.xcframework"
 (cd "$OUT" && ditto -c -k --keepParent Chiaki.xcframework Chiaki.xcframework.zip)
 ls -la "$OUT/Chiaki.xcframework.zip"
