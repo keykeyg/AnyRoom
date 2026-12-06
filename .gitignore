@@ -59,3 +59,6 @@ worktree/stratix-vp9-metal
 __pycache__/
 *.pyc
 secrets.enc
+
+# The App Store signing profile is not a secret and the release job needs it.
+!signing/*.mobileprovision
