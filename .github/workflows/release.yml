@@ -20,7 +20,7 @@ on:
         default: macos-15
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: release
@@ -126,6 +126,16 @@ jobs:
           name: anyroom-tvos-${{ github.run_number }}
           path: ${{ runner.temp }}/out/*.ipa
           retention-days: 30
+
+      - name: Attach the signed .ipa to a GitHub release (for upload from a chat that holds the key)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="tvos-${{ github.event.inputs.version }}-${{ github.run_number }}"
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Apple TV build ${{ github.event.inputs.version }} (${{ github.run_number }})" \
+            --notes "Signed App Store build for TestFlight. Source: this commit." \
+            "$RUNNER_TEMP"/out/*.ipa
 
       - name: Upload to App Store Connect (only if the ASC secrets exist)
         env:
