@@ -7,6 +7,33 @@ import SwiftUI
 import UIKit
 import ChiakiBridge
 
+// MARK: - Platform helpers
+
+/// Sizes are designed for the TV; the iPhone uses 60% of them.
+func ps(_ size: CGFloat) -> CGFloat {
+    #if os(tvOS)
+    return size
+    #else
+    return (size * 0.6).rounded()
+    #endif
+}
+
+#if os(tvOS)
+let psMenuHint = "Play/Pause on the Siri Remote, or OPTIONS + SHARE on the controller, opens this menu."
+#else
+let psMenuHint = "The ••• button, or OPTIONS + SHARE on the controller, opens this menu."
+#endif
+
+extension View {
+    @ViewBuilder func psCardStyle() -> some View {
+        #if os(tvOS)
+        self.buttonStyle(.card)
+        #else
+        self.buttonStyle(.bordered)
+        #endif
+    }
+}
+
 // MARK: - Consoles section
 
 /// The PlayStation part of the Consoles page: every PS4/PS5 found on the network or added by address.
@@ -28,7 +55,7 @@ public struct PlayStationConsolesSection: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline, spacing: 16) {
                 Text("PlayStation")
-                    .font(.system(size: 32, weight: .heavy, design: .rounded))
+                    .font(.system(size: ps(32), weight: .heavy, design: .rounded))
                 if hub.isSearching { ProgressView() }
                 Spacer()
                 Button("Stream settings & lag test") { showingSettings = true }
@@ -38,7 +65,7 @@ public struct PlayStationConsolesSection: View {
 
             if hub.consoles.isEmpty {
                 Text("No PS5 or PS4 found yet. Turn on Settings > System > Remote Play on your console, keep it on the same network as this Apple TV, then search again.")
-                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .font(.system(size: ps(22), weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -101,22 +128,22 @@ struct PSConsoleCard: View {
         Button(action: primaryAction) {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: console.isPS5 ? "logo.playstation" : "gamecontroller.fill")
-                    .font(.system(size: 44))
+                    .font(.system(size: ps(44)))
                 Text(console.name)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: ps(28), weight: .bold, design: .rounded))
                     .lineLimit(1)
                 Text("\(console.kindName) · \(status)")
-                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .font(.system(size: ps(20), weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Text(primaryTitle)
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .font(.system(size: ps(22), weight: .semibold, design: .rounded))
                     .padding(.top, 6)
             }
-            .frame(width: 420, height: 230, alignment: .leading)
+            .frame(width: ps(420), height: ps(230), alignment: .leading)
             .padding(24)
         }
-        .buttonStyle(.card)
+        .psCardStyle()
         .contextMenu {
             if console.isRegistered {
                 Button("Wake") { onWake() }
@@ -155,11 +182,11 @@ struct PSPairingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             Text("Pair \(console.name)")
-                .font(.system(size: 44, weight: .heavy, design: .rounded))
+                .font(.system(size: ps(44), weight: .heavy, design: .rounded))
 
             if paired {
                 Text("Paired. Pick the console on the Consoles page to play.")
-                    .font(.system(size: 26, weight: .medium, design: .rounded))
+                    .font(.system(size: ps(26), weight: .medium, design: .rounded))
                 Button("Done", action: onDone)
             } else if !hub.isSignedIn {
                 signInStep
@@ -169,12 +196,12 @@ struct PSPairingView: View {
 
             if let message {
                 Text(message)
-                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .font(.system(size: ps(22), weight: .medium, design: .rounded))
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(80)
+        .padding(ps(80))
         .frame(maxWidth: 1400, alignment: .leading)
         .disabled(working)
     }
@@ -183,9 +210,9 @@ struct PSPairingView: View {
         HStack(alignment: .top, spacing: 60) {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Step 1 of 2: sign in to PlayStation Network")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: ps(28), weight: .bold, design: .rounded))
                 Text("1. On your phone, sign in at playstation.com.\n2. Then scan this code to open Sony's sign-in code page.\n3. Copy the long code after \"npsso\" and paste it below with your iPhone's Apple TV keyboard.")
-                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .font(.system(size: ps(22), weight: .medium, design: .rounded))
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("npsso code", text: $npsso)
                     .textContentType(.oneTimeCode)
@@ -199,18 +226,18 @@ struct PSPairingView: View {
                 }
             }
             QRCodeView(text: PlayStationHub.npssoURL.absoluteString)
-                .frame(width: 320, height: 320)
+                .frame(width: ps(320), height: ps(320))
         }
     }
 
     private var pinStep: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Step 2 of 2: enter the console's PIN")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .font(.system(size: ps(28), weight: .bold, design: .rounded))
             Text(console.isPS5
                  ? "On your PS5, open Settings > System > Remote Play > Pair Device. Enter the 8-digit number it shows."
                  : "On your PS4, open Settings > Remote Play Connection Settings > Add Device. Enter the 8-digit number it shows.")
-                .font(.system(size: 22, weight: .medium, design: .rounded))
+                .font(.system(size: ps(22), weight: .medium, design: .rounded))
                 .fixedSize(horizontal: false, vertical: true)
             TextField("8-digit PIN", text: $pin)
                 .keyboardType(.numberPad)
@@ -231,7 +258,7 @@ struct PSPairingView: View {
             }
             if !hub.psnOnlineId.isEmpty {
                 Text("Signed in as \(hub.psnOnlineId)")
-                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .font(.system(size: ps(20), weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
             }
         }
@@ -294,7 +321,7 @@ struct PSStreamScreen: View {
                     VStack {
                         HStack {
                             Text(statsText)
-                                .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                                .font(.system(size: ps(20), weight: .semibold, design: .monospaced))
                                 .padding(14)
                                 .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
                             Spacer()
@@ -330,7 +357,7 @@ struct PSStreamScreen: View {
             VStack(spacing: 18) {
                 ProgressView()
                 Text("Connecting to \(console.name)…")
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .font(.system(size: ps(30), weight: .bold, design: .rounded))
                 if !session.connectionPhase.isEmpty {
                     Text(session.connectionPhase).foregroundStyle(.secondary)
                 }
@@ -341,7 +368,7 @@ struct PSStreamScreen: View {
         case .loginPinRequest(let incorrect):
             VStack(spacing: 18) {
                 Text(incorrect ? "Wrong PIN. Try again." : "This console asks for its login passcode.")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: ps(28), weight: .bold, design: .rounded))
                 TextField("Passcode", text: $pin).keyboardType(.numberPad).frame(width: 400)
                 HStack {
                     Button("Send") { session.sendLoginPin(pin); pin = "" }
@@ -363,8 +390,8 @@ struct PSStreamScreen: View {
 
     private func failure(_ title: String, detail: String) -> some View {
         VStack(spacing: 18) {
-            Text(title).font(.system(size: 32, weight: .bold, design: .rounded))
-            Text(detail).font(.system(size: 22, weight: .medium, design: .rounded)).multilineTextAlignment(.center)
+            Text(title).font(.system(size: ps(32), weight: .bold, design: .rounded))
+            Text(detail).font(.system(size: ps(22), weight: .medium, design: .rounded)).multilineTextAlignment(.center)
             Text("If the console is in rest mode, wake it first. If it was paired from another app or reset, pair it again.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Back") { exit() }
@@ -376,12 +403,12 @@ struct PSStreamScreen: View {
 
     private var menu: some View {
         VStack(spacing: 22) {
-            Text(console.name).font(.system(size: 34, weight: .heavy, design: .rounded))
+            Text(console.name).font(.system(size: ps(34), weight: .heavy, design: .rounded))
             Button("Resume") { showMenu = false }
             Button(showStats ? "Hide stream stats" : "Show stream stats") { showStats.toggle(); showMenu = false }
             Button("Quit stream", role: .destructive) { exit() }
-            Text("Play/Pause on the Siri Remote, or OPTIONS + SHARE on the controller, opens this menu.")
-                .font(.system(size: 18, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
+            Text(psMenuHint)
+                .font(.system(size: ps(18), weight: .medium, design: .rounded)).foregroundStyle(.secondary)
         }
         .padding(48)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
@@ -410,6 +437,8 @@ struct PSStreamScreen: View {
 }
 
 // MARK: - Controller routing
+
+#if os(tvOS)
 
 /// Hosts the stream so game-controller buttons go only to the console (Circle/B doesn't close the screen).
 /// Play/Pause on the Siri Remote toggles Anyroom's menu; `interactive` hands the remote back to UIKit
@@ -488,3 +517,33 @@ final class PSControllerInputViewController<Content: View>: GCEventViewControlle
         super.pressesBegan(presses, with: event)
     }
 }
+
+#else
+
+/// iPhone: the stream fills the screen; a small button (or OPTIONS + SHARE on the controller) opens the menu.
+struct PSControllerInputHost<Content: View>: View {
+    let interactive: Bool
+    let onMenuButton: () -> Void
+    let content: Content
+
+    init(interactive: Bool, onMenuButton: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.interactive = interactive
+        self.onMenuButton = onMenuButton
+        self.content = content()
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            content
+            Button(action: onMenuButton) {
+                Image(systemName: "ellipsis.circle.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(16)
+            }
+        }
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
+    }
+}
+#endif
