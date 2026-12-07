@@ -8,6 +8,43 @@ import CoreImage.CIFilterBuiltins
 import XCloudAPI
 #if os(iOS)
 import UIKit
+import AuthenticationServices
+
+/// Shows Microsoft's sign-in page as a sheet inside the app. The device-code poll notices when
+/// sign-in finishes, this screen goes away, and the sheet is closed for you.
+@MainActor
+final class InAppSignInSheet: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var session: ASWebAuthenticationSession?
+    var onClosed: (() -> Void)?
+
+    func open(_ url: URL) {
+        cancel()
+        let session = ASWebAuthenticationSession(url: url, callback: .customScheme("anyroom")) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.session = nil
+                self?.onClosed?()
+            }
+        }
+        session.presentationContextProvider = self
+        session.prefersEphemeralWebBrowserSession = false
+        self.session = session
+        session.start()
+    }
+
+    func cancel() {
+        session?.cancel()
+        session = nil
+    }
+
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+                .first { $0.isKeyWindow } ?? ASPresentationAnchor()
+        }
+    }
+}
 #endif
 
 /// Shows the Microsoft device-code instructions while the app waits for browser authorization.
@@ -24,10 +61,26 @@ struct DeviceCodeView: View {
     }
 
     #if os(iOS)
-    @Environment(\.openURL) private var openURL
-    @State private var copied = false
+    @State private var sheet = InAppSignInSheet()
+    @State private var sheetOpen = false
 
-    /// iPhone: the person is already on the phone, so open the sign-in page directly with the code filled in.
+    /// Microsoft's page with the code already filled in, so nothing has to be typed.
+    private var prefilledURL: URL? {
+        if let complete = info.verificationUriComplete, let url = URL(string: complete) { return url }
+        var parts = URLComponents(string: info.verificationUri)
+        parts?.queryItems = [URLQueryItem(name: "otc", value: info.userCode)]
+        return parts?.url
+    }
+
+    private func openSheet() {
+        UIPasteboard.general.string = info.userCode
+        guard let url = prefilledURL else { return }
+        sheet.onClosed = { sheetOpen = false }
+        sheet.open(url)
+        sheetOpen = true
+    }
+
+    /// iPhone: Microsoft's sign-in opens as a sheet inside Anyroom and closes by itself once you're in.
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
@@ -38,47 +91,38 @@ struct DeviceCodeView: View {
                     .foregroundStyle(StratixTheme.Colors.focusTint)
                 Text("Sign in to Xbox")
                     .font(.title.weight(.bold))
-                Text("Tap the button below and sign in with your Microsoft account. If it asks for a code, enter this one:")
+                Text(sheetOpen
+                     ? "Finish signing in on the Microsoft page. It closes by itself when you're done."
+                     : "Sign in with your Microsoft account. The page opens right here in Anyroom.")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Text(info.userCode)
-                    .font(.system(size: 44, weight: .heavy, design: .monospaced))
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                    .foregroundStyle(StratixTheme.Colors.focusTint)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                Button {
-                    UIPasteboard.general.string = info.userCode
-                    copied = true
-                } label: {
-                    Label(copied ? "Code copied" : "Copy code", systemImage: copied ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(.bordered)
-                Button {
-                    UIPasteboard.general.string = info.userCode
-                    if let url = URL(string: qrURLString) { openURL(url) }
-                } label: {
-                    Label("Open Microsoft sign-in", systemImage: "safari")
+                Button(action: openSheet) {
+                    Label(sheetOpen ? "Signing in…" : "Sign in with Microsoft", systemImage: "person.crop.circle.badge.checkmark")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                Text(manualURLString)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                .disabled(sheetOpen)
                 HStack(spacing: 12) {
                     ProgressView()
-                    Text("Waiting for you to finish signing in…")
+                    Text("Waiting for Microsoft…")
                         .foregroundStyle(.secondary)
                 }
-                .padding(.top, 6)
+                VStack(spacing: 6) {
+                    Text("If the page asks for a code, it's already copied — just paste it:")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Text(info.userCode)
+                        .font(.system(size: 26, weight: .heavy, design: .monospaced))
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(1)
+                        .foregroundStyle(StratixTheme.Colors.focusTint)
+                        .textSelection(.enabled)
+                }
+                .padding(.top, 18)
             }
             .padding(24)
             .frame(maxWidth: 520)
@@ -92,6 +136,8 @@ struct DeviceCodeView: View {
             )
             .ignoresSafeArea()
         )
+        .onAppear(perform: openSheet)
+        .onDisappear { sheet.cancel() }
     }
     #else
     /// Builds the QR and manual-code layout used during device-code sign-in.
