@@ -139,6 +139,18 @@ def top_shelf(name, sizes):
     write_json(idir, {"images": images, "info": INFO})
 
 
+def ios_icon():
+    """Single 1024x1024 iPhone icon (Xcode makes every size from it). Opaque, no transparency."""
+    w = h = 1024
+    img = Image.alpha_composite(Image.alpha_composite(gradient_fast(w, h).convert("RGBA"),
+                                                      layer(w, h, "middle", door_scale=1.05)),
+                                layer(w, h, "front", door_scale=1.05))
+    folder = os.path.join(ROOT, "..", "AppIcon.appiconset")
+    save(img.convert("RGB"), folder, "icon-1024.png")
+    write_json(folder, {"images": [{"filename": "icon-1024.png", "idiom": "universal", "platform": "ios",
+                                    "size": "1024x1024"}], "info": INFO})
+
+
 if __name__ == "__main__":
     import shutil
     for entry in os.listdir(ROOT):
@@ -149,4 +161,5 @@ if __name__ == "__main__":
     imagestack("App Icon", [("1x", 400, 240), ("2x", 800, 480)])
     top_shelf("Top Shelf Image", [("1x", 1920, 720), ("2x", 3840, 1440)])
     top_shelf("Top Shelf Image Wide", [("1x", 2320, 720), ("2x", 4640, 1440)])
+    ios_icon()
     print("icons written to", os.path.normpath(ROOT))

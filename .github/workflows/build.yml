@@ -59,3 +59,27 @@ jobs:
         if: failure()
         run: |
           grep -E "error:" Packages/PlayStationKit/build.log | sort -u | head -40 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+
+  ios:
+    # The same app target built for iPhone (iPhone Duo): adds iPhone WebRTC slices first.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Add iPhone WebRTC
+        run: bash Tools/webrtc-ios/merge.sh
+      - name: Build (iOS device, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -quiet -workspace Stratix.xcworkspace -scheme Stratix-Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+      - name: Report errors
+        if: failure()
+        run: |
+          grep -E "error:" build.log | sed 's#.*/Sources/##; s#.*/Packages/##' | sort -u | head -45 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
