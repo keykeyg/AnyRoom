@@ -395,6 +395,9 @@ struct PSStreamScreen: View {
     @State private var pin = ""
     @State private var exited = false
     @State private var copiedLog = false
+    /// Set when the console's refusal is recognised while still connecting, so the screen can say so
+    /// right away instead of waiting out the engine's remaining attempts.
+    @State private var refusal: PSFailureDiagnosis?
 
     init(console: PSConsole, connectInfo: StreamConnectInfo, onExit: @escaping @MainActor () -> Void) {
         self.console = console
@@ -446,7 +449,10 @@ struct PSStreamScreen: View {
         .onDisappear { session.shutdown() }
         .onReceive(session.$menuRequestToken.dropFirst()) { _ in showMenu = true }
         .onReceive(session.$state) { state in handle(state) }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in updateStats() }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            updateStats()
+            stopEarlyIfConsoleRefused()
+        }
     }
 
     /// The Siri Remote drives UIKit only while something on screen needs it.
@@ -459,6 +465,15 @@ struct PSStreamScreen: View {
 
     @ViewBuilder
     private var stateOverlay: some View {
+        if let refusal {
+            failure(refusal.title, detail: refusal.summary, steps: refusal.steps)
+        } else {
+            sessionStateOverlay
+        }
+    }
+
+    @ViewBuilder
+    private var sessionStateOverlay: some View {
         switch session.state {
         case .idle, .connecting:
             VStack(spacing: 18) {
@@ -488,11 +503,29 @@ struct PSStreamScreen: View {
             failure("Couldn't start the stream", detail: message ?? String(cString: chiaki_session_bridge_error_string(code)))
         case .quit(let reason, let reasonString):
             if chiaki_session_bridge_quit_reason_is_error(reason) {
-                failure("The stream ended", detail: reasonString ?? String(cString: chiaki_session_bridge_quit_reason_string(reason)))
+                if let known = PSFailureDiagnosis.consoleRefusedLogin(
+                    in: chiaki_session_bridge_recent_log(), consoleName: console.name, requireRefusedPort: false
+                ) {
+                    failure(known.title, detail: known.summary, steps: known.steps)
+                } else {
+                    failure("The stream ended", detail: reasonString ?? String(cString: chiaki_session_bridge_quit_reason_string(reason)))
+                }
             } else {
                 EmptyView()
             }
         }
+    }
+
+    /// While connecting: once the console has clearly refused (no login, no session id, video port
+    /// closed), stop and explain. Otherwise the engine keeps trying for another ten seconds or so
+    /// and ends on an error that has nothing to do with the cause.
+    private func stopEarlyIfConsoleRefused() {
+        guard refusal == nil, session.state == .connecting else { return }
+        guard let known = PSFailureDiagnosis.consoleRefusedLogin(
+            in: chiaki_session_bridge_recent_log(), consoleName: console.name, requireRefusedPort: true
+        ) else { return }
+        refusal = known
+        session.shutdown()
     }
 
     /// The engine's trail around the FIRST problem: a few steps before it and what followed.
@@ -506,14 +539,30 @@ struct PSStreamScreen: View {
         return Array(all[start...].prefix(20))
     }
 
-    private func failure(_ title: String, detail: String) -> some View {
+    private func failure(_ title: String, detail: String, steps: [String] = []) -> some View {
         VStack(spacing: 18) {
-            Text(title).font(.system(size: ps(36), weight: .bold, design: .rounded))
+            Text(title).font(.system(size: ps(36), weight: .bold, design: .rounded)).multilineTextAlignment(.center)
             Text(detail).font(.system(size: ps(28), weight: .semibold, design: .rounded)).multilineTextAlignment(.center)
-            Text("If the console is in rest mode, wake it first. If it was paired from another app or reset, pair it again.")
-                .font(.system(size: ps(22), weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary).multilineTextAlignment(.center)
-            let lines = failureLogLines
+            if steps.isEmpty {
+                Text("If the console is in rest mode, wake it first. If it was paired from another app or reset, pair it again.")
+                    .font(.system(size: ps(22), weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                        HStack(alignment: .firstTextBaseline, spacing: 14) {
+                            Text("\(index + 1)")
+                                .font(.system(size: ps(26), weight: .heavy, design: .rounded))
+                            Text(step)
+                                .font(.system(size: ps(26), weight: .medium, design: .rounded))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // A recognised failure needs no log on screen; "Copy full details" still has all of it.
+            let lines = steps.isEmpty ? failureLogLines : []
             if !lines.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What happened (send a screenshot or photo of this):")
@@ -559,6 +608,8 @@ struct PSStreamScreen: View {
     }
 
     private func handle(_ state: StreamState) {
+        // Stopping early for a refusal must leave the explanation on screen.
+        guard refusal == nil else { return }
         if case .quit(let reason, _) = state, !chiaki_session_bridge_quit_reason_is_error(reason) {
             exit()
         }
