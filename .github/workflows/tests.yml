@@ -1,0 +1,34 @@
+# Runs the stream launch/retry unit tests for StratixCore on macOS (no simulator needed).
+# These cover the reconnect logic that can't be exercised without a console.
+name: tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Packages/StratixCore/**"
+      - "Packages/StreamingCore/**"
+      - "Packages/XCloudAPI/**"
+      - "Packages/DiagnosticsKit/**"
+      - ".github/workflows/tests.yml"
+
+jobs:
+  stratixcore-stream-tests:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode (newest release)
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -v -i -e beta -e release_candidate | sort -V | tail -1)
+          sudo xcode-select -s "$X"; xcodebuild -version; swift --version
+      - name: Stream launch and reconnect tests
+        run: |
+          set -o pipefail
+          cd Packages/StratixCore
+          swift test --filter "StreamReconnectCoordinatorTests|StreamReconnectPolicyTests|StreamHomeLaunchWorkflowTests|StreamLaunchWorkflowTests|StreamControllerTests|StreamLaunchConfigurationServiceTests" 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -150
+      - name: Errors as annotations
+        if: failure()
+        run: |
+          grep -E "error:|failed|Expectation failed|recorded an issue" "$RUNNER_TEMP/test.log" | head -40 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done

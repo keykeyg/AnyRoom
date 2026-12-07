@@ -29,6 +29,125 @@ struct StreamReconnectCoordinatorTests {
         #expect(await coordinator.reconnectAttemptCount() == 0)
     }
 
+    /// The old session being torn down for a reconnect reports "disconnected". That event used to
+    /// cancel the reconnect that was relaunching the stream, so every retry died as "cancelled".
+    @Test
+    func reconnectTransitionDisconnect_doesNotCancelRelaunchInFlight() async {
+        let coordinator = StreamReconnectCoordinator(policy: StreamReconnectPolicy(maxAttempts: 3, retryDelay: .zero))
+        let environmentBox = ReconnectEnvironmentBox()
+        var published: [StreamAction] = []
+        var relaunchWasCancelled: Bool?
+
+        await coordinator.recordLaunchContext(target: .home(consoleId: "console-1"), bridge: TestWebRTCBridge())
+        let environment = makeReconnectEnvironment(
+            relaunch: { _, _ in
+                if let environment = environmentBox.value {
+                    await coordinator.handleLifecycleChange(
+                        event: StreamSessionLifecycleEvent(
+                            lifecycle: .disconnected,
+                            disconnectIntent: .reconnectTransition
+                        ),
+                        environment: environment
+                    )
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+                relaunchWasCancelled = Task.isCancelled
+            },
+            publish: { published.append(contentsOf: $0) }
+        )
+        environmentBox.value = environment
+
+        await coordinator.handleLifecycleChange(
+            event: StreamSessionLifecycleEvent(
+                lifecycle: .failed(StreamError(code: .signaling, message: "first failure")),
+                disconnectIntent: .reconnectable
+            ),
+            environment: environment
+        )
+        try? await Task.sleep(for: .milliseconds(150))
+
+        #expect(relaunchWasCancelled == false)
+        #expect(published.contains { action in
+            if case .reconnectSuppressed = action { return true }
+            return false
+        } == false)
+    }
+
+    /// A relaunched session can fail before the relaunch call has returned. That failure used to
+    /// be dropped, which stalled the retries after the second attempt.
+    @Test
+    func failureReportedDuringRelaunch_chainsRetriesUntilExhausted() async {
+        let coordinator = StreamReconnectCoordinator(policy: StreamReconnectPolicy(maxAttempts: 3, retryDelay: .zero))
+        let environmentBox = ReconnectEnvironmentBox()
+        var published: [StreamAction] = []
+        var relaunchCalls = 0
+
+        await coordinator.recordLaunchContext(target: .home(consoleId: "console-1"), bridge: TestWebRTCBridge())
+        let environment = makeReconnectEnvironment(
+            relaunch: { _, _ in
+                relaunchCalls += 1
+                if let environment = environmentBox.value {
+                    await coordinator.handleLifecycleChange(
+                        event: StreamSessionLifecycleEvent(
+                            lifecycle: .failed(StreamError(code: .signaling, message: "still failing")),
+                            disconnectIntent: .reconnectable
+                        ),
+                        environment: environment
+                    )
+                }
+            },
+            publish: { published.append(contentsOf: $0) }
+        )
+        environmentBox.value = environment
+
+        await coordinator.handleLifecycleChange(
+            event: StreamSessionLifecycleEvent(
+                lifecycle: .failed(StreamError(code: .signaling, message: "first failure")),
+                disconnectIntent: .reconnectable
+            ),
+            environment: environment
+        )
+        try? await Task.sleep(for: .milliseconds(400))
+
+        #expect(relaunchCalls == 3)
+        #expect(published.contains(.reconnectScheduled(attempt: 3, trigger: .failed)))
+        #expect(published.contains(.reconnectSuppressed(.attemptsExhausted)))
+    }
+
+    /// A relaunch that connects must not be cancelled by its own "connected" event.
+    @Test
+    func connectedDuringRelaunch_leavesRelaunchRunningAndResetsAttempts() async {
+        let coordinator = StreamReconnectCoordinator(policy: StreamReconnectPolicy(maxAttempts: 3, retryDelay: .zero))
+        let environmentBox = ReconnectEnvironmentBox()
+        var relaunchWasCancelled: Bool?
+
+        await coordinator.recordLaunchContext(target: .home(consoleId: "console-1"), bridge: TestWebRTCBridge())
+        let environment = makeReconnectEnvironment(
+            relaunch: { _, _ in
+                if let environment = environmentBox.value {
+                    await coordinator.handleLifecycleChange(
+                        event: StreamSessionLifecycleEvent(lifecycle: .connected, disconnectIntent: .reconnectable),
+                        environment: environment
+                    )
+                }
+                relaunchWasCancelled = Task.isCancelled
+            }
+        )
+        environmentBox.value = environment
+
+        await coordinator.handleLifecycleChange(
+            event: StreamSessionLifecycleEvent(
+                lifecycle: .failed(StreamError(code: .webrtc, message: "connection lost")),
+                disconnectIntent: .reconnectable
+            ),
+            environment: environment
+        )
+        try? await Task.sleep(for: .milliseconds(150))
+
+        #expect(relaunchWasCancelled == false)
+        #expect(await coordinator.reconnectAttemptCount() == 0)
+    }
+
     @Test
     func reset_cancelsPendingReconnectTask() async {
         let coordinator = StreamReconnectCoordinator(
@@ -236,6 +355,12 @@ struct StreamReconnectCoordinatorTests {
         }
         #expect(reconnectRecords.contains { $0.milestone == StreamMetricsMilestone.reconnectFailure && $0.reconnectOutcome == StreamMetricsReconnectOutcome.failure })
     }
+}
+
+/// Lets a relaunch closure feed lifecycle events back with the same environment it was built in.
+@MainActor
+private final class ReconnectEnvironmentBox {
+    var value: StreamReconnectEnvironment?
 }
 
 private func makeReconnectEnvironment(
