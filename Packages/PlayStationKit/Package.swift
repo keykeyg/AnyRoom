@@ -10,7 +10,7 @@ import PackageDescription
 
 let package = Package(
     name: "PlayStationKit",
-    platforms: [.tvOS(.v17), .iOS(.v17)],
+    platforms: [.tvOS(.v17), .iOS(.v26)],
     products: [
         .library(name: "PlayStationKit", targets: ["PlayStationKit"]),
     ],

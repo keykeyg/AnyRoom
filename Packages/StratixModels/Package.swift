@@ -6,7 +6,7 @@ let package = Package(
     platforms: [
         .macOS(.v14),
         .tvOS(.v26),
-        .iOS(.v17)
+        .iOS(.v26)
     ],
     products: [
         .library(name: "StratixModels", targets: ["StratixModels"])

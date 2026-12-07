@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "DiagnosticsKit",
-    platforms: [.macOS(.v14), .tvOS(.v26), .iOS(.v17)],
+    platforms: [.macOS(.v14), .tvOS(.v26), .iOS(.v26)],
     products: [
         .library(name: "DiagnosticsKit", targets: ["DiagnosticsKit"])
     ],
