@@ -9,7 +9,7 @@ struct StratixWordmark: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Text("STRATIX")
+            Text("ANYROOM")
                 .font(.system(size: 84, weight: .black, design: .rounded))
                 .italic()
                 .tracking(3)

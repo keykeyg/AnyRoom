@@ -6,6 +6,9 @@ import SwiftUI
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import XCloudAPI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Shows the Microsoft device-code instructions while the app waits for browser authorization.
 struct DeviceCodeView: View {
@@ -20,6 +23,77 @@ struct DeviceCodeView: View {
         info.verificationUri
     }
 
+    #if os(iOS)
+    @Environment(\.openURL) private var openURL
+    @State private var copied = false
+
+    /// iPhone: the person is already on the phone, so open the sign-in page directly with the code filled in.
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                Text("ANYROOM")
+                    .font(.system(size: 40, weight: .black, design: .rounded))
+                    .italic()
+                    .tracking(2)
+                    .foregroundStyle(StratixTheme.Colors.focusTint)
+                Text("Sign in to Xbox")
+                    .font(.title.weight(.bold))
+                Text("Tap the button below and sign in with your Microsoft account. If it asks for a code, enter this one:")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Text(info.userCode)
+                    .font(.system(size: 44, weight: .heavy, design: .monospaced))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .foregroundStyle(StratixTheme.Colors.focusTint)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                Button {
+                    UIPasteboard.general.string = info.userCode
+                    copied = true
+                } label: {
+                    Label(copied ? "Code copied" : "Copy code", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                Button {
+                    UIPasteboard.general.string = info.userCode
+                    if let url = URL(string: qrURLString) { openURL(url) }
+                } label: {
+                    Label("Open Microsoft sign-in", systemImage: "safari")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                Text(manualURLString)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Waiting for you to finish signing in…")
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 6)
+            }
+            .padding(24)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+        }
+        .background(
+            LinearGradient(
+                colors: [Color.black, Color(red: 0.01, green: 0.05, blue: 0.08)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+        )
+    }
+    #else
     /// Builds the QR and manual-code layout used during device-code sign-in.
     var body: some View {
         VStack(spacing: 34) {
@@ -43,6 +117,7 @@ struct DeviceCodeView: View {
             .ignoresSafeArea()
         )
     }
+    #endif
 
     private var qrPanel: some View {
         VStack(spacing: 20) {

@@ -32,21 +32,21 @@ struct AuthView: View {
             ) {
                 VStack(spacing: 28) {
                     StratixAppIcon()
-                        .frame(width: 180, height: 180)
+                        .frame(width: tvScaled(180), height: tvScaled(180))
 
-                    Text("Welcome to STRATIX")
-                        .font(.system(size: 56, weight: .heavy, design: .rounded))
+                    Text("Welcome to Anyroom")
+                        .font(.system(size: tvScaled(56), weight: .heavy, design: .rounded))
                         .foregroundStyle(StratixTheme.Colors.textPrimary)
 
-                    Text("Sign in with your Microsoft account to sync your cloud library and jump into Xbox streaming.")
-                        .font(.system(size: 24, weight: .medium, design: .rounded))
+                    Text("Sign in with your Microsoft account to stream your own Xbox and Xbox Cloud Gaming. Your PS5 and PS4 are on the Consoles page.")
+                        .font(.system(size: tvScaled(24), weight: .medium, design: .rounded))
                         .foregroundStyle(StratixTheme.Colors.textSecondary)
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: 920)
+                        .frame(maxWidth: tvScaled(920))
 
                     if let error = sessionController.lastAuthError {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .font(.system(size: tvScaled(20), weight: .semibold, design: .rounded))
                             .foregroundStyle(StratixTheme.Colors.warning)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
@@ -73,9 +73,9 @@ struct AuthView: View {
                     .gamePassDisableSystemFocusEffect()
                     .accessibilityIdentifier("auth_sign_in_button")
                 }
-                .padding(.horizontal, 72)
-                .padding(.vertical, 56)
-                .frame(maxWidth: 1120)
+                .padding(.horizontal, tvScaled(72))
+                .padding(.vertical, tvScaled(56))
+                .frame(maxWidth: tvScaled(1120))
             }
         }
         .accessibilityIdentifier("auth_root")
