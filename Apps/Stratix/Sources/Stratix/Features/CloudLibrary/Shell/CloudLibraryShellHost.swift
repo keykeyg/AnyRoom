@@ -89,7 +89,8 @@ struct CloudLibraryShellHost: View {
             collapsedSelectedNavFocusable: false,
             onExpansionChanged: { expanded in
                 focusState.isSideRailExpanded = expanded
-            }
+            },
+            onBack: phoneBackAction
         ) {
             contentHost
         }
@@ -179,6 +180,12 @@ struct CloudLibraryShellHost: View {
             browseRoute: routeState.browseRoute,
             utilityRoute: routeState.utilityRoute
         )
+    }
+
+    /// iPhone back button: only for closing Settings/Profile or leaving a game page.
+    private var phoneBackAction: (@MainActor () -> Void)? {
+        guard routeState.utilityRoute != nil || !routeState.detailPath.isEmpty else { return nil }
+        return { handleBack() }
     }
 
     private var shouldConsumeBackEvent: Bool {

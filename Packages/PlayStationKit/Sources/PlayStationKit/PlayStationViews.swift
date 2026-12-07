@@ -9,14 +9,8 @@ import ChiakiBridge
 
 // MARK: - Platform helpers
 
-/// Sizes are designed for the TV; the iPhone uses 60% of them.
-func ps(_ size: CGFloat) -> CGFloat {
-    #if os(tvOS)
-    return size
-    #else
-    return (size * 0.6).rounded()
-    #endif
-}
+/// Sizes are in TV points everywhere; on iPhone, `phoneCanvas()` scales whole screens to fit.
+func ps(_ size: CGFloat) -> CGFloat { size }
 
 #if os(tvOS)
 let psMenuHint = "Play/Pause on the Siri Remote, or OPTIONS + SHARE on the controller, opens this menu."
@@ -91,6 +85,7 @@ public struct PlayStationConsolesSection: View {
         }
         .sheet(item: $pairing) { console in
             PSPairingView(console: console) { pairing = nil }
+                .phoneCanvas()
         }
         .fullScreenCover(item: $streaming) { console in
             if let screen = hub.streamView(for: console, onExit: { streaming = nil }) {
@@ -178,6 +173,16 @@ struct PSPairingView: View {
     @State private var working = false
     @State private var message: String?
     @State private var paired = false
+    @State private var showingWebSignIn = false
+
+    private func signIn(_ code: String) {
+        working = true; message = nil
+        Task {
+            let ok = await hub.signIn(npsso: code)
+            working = false
+            message = ok ? nil : "That code didn't work. Codes expire quickly: sign in again to get a fresh one."
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -206,6 +211,50 @@ struct PSPairingView: View {
         .disabled(working)
     }
 
+    #if os(iOS)
+    /// iPhone: Sony's sign-in opens inside Anyroom and the code is picked up automatically.
+    private var signInStep: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("Step 1 of 2: sign in to PlayStation Network")
+                .font(.system(size: ps(28), weight: .bold, design: .rounded))
+            Text("Sign in with your PlayStation account. The page opens right here, and Anyroom picks up the sign-in by itself.")
+                .font(.system(size: ps(24), weight: .medium, design: .rounded))
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                showingWebSignIn = true
+            } label: {
+                Label(working ? "Signing in…" : "Sign in with PlayStation", systemImage: "person.crop.circle.badge.checkmark")
+                    .font(.system(size: ps(30), weight: .bold, design: .rounded))
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 18)
+            }
+            .buttonStyle(.borderedProminent)
+            Text("Or paste a sign-in (npsso) code:")
+                .font(.system(size: ps(20), weight: .medium, design: .rounded))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 16) {
+                TextField("npsso code", text: $npsso)
+                    .font(.system(size: ps(24)))
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Use code") { signIn(npsso) }
+                    .font(.system(size: ps(24), weight: .semibold))
+                    .disabled(npsso.isEmpty)
+            }
+        }
+        .sheet(isPresented: $showingWebSignIn) {
+            PSNWebSignInView(
+                onCode: { code in
+                    showingWebSignIn = false
+                    npsso = code
+                    signIn(code)
+                },
+                onCancel: { showingWebSignIn = false }
+            )
+        }
+    }
+    #else
     private var signInStep: some View {
         HStack(alignment: .top, spacing: 60) {
             VStack(alignment: .leading, spacing: 18) {
@@ -229,6 +278,7 @@ struct PSPairingView: View {
                 .frame(width: ps(320), height: ps(320))
         }
     }
+    #endif
 
     private var pinStep: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -316,6 +366,8 @@ struct PSStreamScreen: View {
                 .ignoresSafeArea()
 
                 stateOverlay
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .phoneCanvas()
 
                 if showStats, case .connected = session.state, !statsText.isEmpty {
                     VStack {
@@ -329,9 +381,14 @@ struct PSStreamScreen: View {
                         Spacer()
                     }
                     .padding(40)
+                    .phoneCanvas()
                 }
 
-                if showMenu { menu }
+                if showMenu {
+                    menu
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .phoneCanvas()
+                }
             }
         }
         .ignoresSafeArea()

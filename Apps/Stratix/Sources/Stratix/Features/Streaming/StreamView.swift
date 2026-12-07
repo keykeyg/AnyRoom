@@ -3,6 +3,7 @@
 //
 
 import SwiftUI
+import PlayStationKit
 import StratixModels
 import StratixCore
 import StreamingCore
@@ -139,10 +140,12 @@ struct StreamView: View {
 
             if let session {
                 sessionOverlay(session: session)
+                    .phoneCanvas()
             } else {
                 StreamPreparingOverlay(overlayInfo: overlayInfo) {
                     requestStreamExit()
                 }
+                .phoneCanvas()
             }
 
             if let session {
@@ -155,10 +158,12 @@ struct StreamView: View {
                     runtimeProbeValue: streamRuntimeProbeValue,
                     showRuntimeStatusProbe: StratixLaunchMode.isStreamRuntimeProbeUITestModeEnabled
                 )
+                .phoneCanvas()
             }
 
             if streamController.isReconnecting {
                 reconnectBanner
+                    .phoneCanvas()
             }
         }
     }

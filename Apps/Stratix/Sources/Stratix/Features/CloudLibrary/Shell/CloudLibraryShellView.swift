@@ -3,6 +3,7 @@
 //
 
 import SwiftUI
+import PlayStationKit
 
 struct CloudLibraryShellView<Content: View>: View {
     let sideRail: SideRailNavigationViewState
@@ -21,6 +22,8 @@ struct CloudLibraryShellView<Content: View>: View {
     var forceCollapsedSideRail: Bool = false
     var collapsedSelectedNavFocusable: Bool = true
     var onExpansionChanged: ((Bool) -> Void)? = nil
+    /// iPhone: shown as a back button when a game page or Settings/Profile is open.
+    var onBack: (@MainActor () -> Void)? = nil
     let content: () -> Content
 
     init(
@@ -40,8 +43,10 @@ struct CloudLibraryShellView<Content: View>: View {
         forceCollapsedSideRail: Bool = false,
         collapsedSelectedNavFocusable: Bool = true,
         onExpansionChanged: ((Bool) -> Void)? = nil,
+        onBack: (@MainActor () -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
+        self.onBack = onBack
         self.sideRail = sideRail
         self.selectedNavID = selectedNavID
         self.activeUtilityRoute = activeUtilityRoute
@@ -61,6 +66,53 @@ struct CloudLibraryShellView<Content: View>: View {
         self.content = content
     }
 
+    #if os(iOS)
+    /// iPhone and iPhone Duo: the TV layout fitted to the screen, with a tab bar instead of the
+    /// Siri-Remote side rail.
+    var body: some View {
+        VStack(spacing: 0) {
+            content()
+                .padding(.top, contentTopPadding)
+                .padding(.leading, StratixTheme.Shell.contentLeadingInset + contentLeadingAdjustment)
+                .padding(.trailing, contentHorizontalPadding)
+                .padding(.bottom, contentBottomPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .phoneCanvas()
+                .overlay(alignment: .topLeading) {
+                    if let onBack {
+                        Button(action: onBack) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 40, height: 40)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
+                        .accessibilityLabel("Back")
+                        .padding(10)
+                    }
+                }
+
+            PhoneTabBar(
+                sideRail: sideRail,
+                selectedNavID: selectedNavID,
+                activeUtilityRoute: activeUtilityRoute,
+                onSelectNav: onSelectNav,
+                onSelectAction: onSelectSideRailAction
+            )
+        }
+        .background {
+            ZStack {
+                CloudLibraryAmbientBackground(imageURL: heroBackgroundURL)
+                LinearGradient(
+                    colors: [Color.clear, StratixTheme.Colors.bgBottom.opacity(0.64)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .ignoresSafeArea()
+        }
+    }
+    #else
     var body: some View {
         let railInsetLeading = StratixTheme.Shell.sideRailInsetLeading
         let contentLeadingInset = StratixTheme.Shell.contentLeadingInset + contentLeadingAdjustment
@@ -105,7 +157,105 @@ struct CloudLibraryShellView<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+    #endif
 }
+
+#if os(iOS)
+/// iPhone tab bar: the side rail's pages, then Settings and your profile.
+private struct PhoneTabBar: View {
+    let sideRail: SideRailNavigationViewState
+    let selectedNavID: SideRailNavID
+    let activeUtilityRoute: ShellUtilityRoute?
+    let onSelectNav: (SideRailNavID) -> Void
+    let onSelectAction: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(sideRail.navItems) { item in
+                tab(
+                    title: item.id == .consoles ? "Xbox & PS5" : item.title,
+                    systemImage: item.systemImage,
+                    isSelected: activeUtilityRoute == nil && item.id == selectedNavID
+                ) {
+                    onSelectNav(item.id)
+                }
+                .accessibilityIdentifier("phone_tab_\(item.id.rawValue)")
+            }
+            tab(title: "Settings", systemImage: "gearshape", isSelected: activeUtilityRoute == .settings) {
+                onSelectAction("settings")
+            }
+            Button {
+                onSelectAction("profile-menu")
+            } label: {
+                VStack(spacing: 3) {
+                    avatar
+                        .frame(width: 26, height: 26)
+                        .clipShape(Circle())
+                        .overlay(
+                            Circle().stroke(
+                                activeUtilityRoute == .profile ? StratixTheme.Colors.focusTint : Color.white.opacity(0.3),
+                                lineWidth: 1.5
+                            )
+                        )
+                    Text("Profile")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(activeUtilityRoute == .profile ? StratixTheme.Colors.focusTint : Color.white.opacity(0.7))
+                }
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profile")
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 6)
+        .background(.ultraThinMaterial.opacity(0.95), ignoresSafeAreaEdges: .bottom)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5)
+        }
+    }
+
+    private func tab(title: String, systemImage: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: isSelected ? .semibold : .regular))
+                    .frame(height: 26)
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(isSelected ? StratixTheme.Colors.focusTint : Color.white.opacity(0.7))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var avatar: some View {
+        if let url = sideRail.profileImageURL {
+            CachedRemoteImage(url: url, kind: .avatar, priority: .normal, maxPixelSize: 128, contentMode: .fill) {
+                initials
+            }
+        } else {
+            initials
+        }
+    }
+
+    private var initials: some View {
+        Circle()
+            .fill(Color.white.opacity(0.15))
+            .overlay(
+                Text(sideRail.profileInitials)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+            )
+    }
+}
+#endif
 
 struct CloudLibraryStatusPanel: View {
     let state: CloudLibraryStatusViewState

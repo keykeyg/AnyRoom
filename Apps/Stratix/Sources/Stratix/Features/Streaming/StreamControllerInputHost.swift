@@ -108,14 +108,34 @@ final class StreamControllerInputViewController<Content: View>: GCEventViewContr
     }
 }
 #else
+/// iPhone: there's no Play/Pause button, so a small ••• button opens the stream menu
+/// (controller buttons still go to the game).
 struct StreamControllerInputHost<Content: View>: View {
+    let onOverlayToggle: (() -> Void)?
     let content: Content
 
     init(onOverlayToggle: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
-        _ = onOverlayToggle
+        self.onOverlayToggle = onOverlayToggle
         self.content = content()
     }
 
-    var body: some View { content }
+    var body: some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                if let onOverlayToggle {
+                    Button(action: onOverlayToggle) {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 36, height: 36)
+                            .background(.black.opacity(0.35), in: Circle())
+                    }
+                    .accessibilityLabel("Stream menu")
+                    .padding(12)
+                }
+            }
+            .statusBarHidden()
+            .persistentSystemOverlays(.hidden)
+    }
 }
 #endif

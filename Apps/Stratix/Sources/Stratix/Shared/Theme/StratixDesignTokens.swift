@@ -63,6 +63,16 @@ enum StratixTypography {
     }
 }
 
+/// TV value, or the iPhone value where the TV one only makes room for the Siri-Remote side rail
+/// (the iPhone has a tab bar instead).
+private func railRoom(_ tv: CGFloat, phone: CGFloat) -> CGFloat {
+    #if os(iOS)
+    return phone
+    #else
+    return tv
+    #endif
+}
+
 /// Design-token namespace for shared spacing, sizing, color, and typography constants.
 enum StratixTheme {
     enum Spacing {
@@ -101,7 +111,7 @@ enum StratixTheme {
         static let sideRailExpandedPanelWidth: CGFloat = 336
         static let contentGap: CGFloat = 0
         static let contentLeadingInset: CGFloat = 0
-        static let browseRouteLeadingInset: CGFloat = 156
+        static let browseRouteLeadingInset: CGFloat = railRoom(156, phone: 48)
     }
 
     enum SideRail {
@@ -122,12 +132,12 @@ enum StratixTheme {
         static let tileFocusScale: CGFloat = 1.12
         static let tileFocusBreathing: CGFloat = 18
         static let railEdgeFocusInset: CGFloat = 0
-        static let railHorizontalPadding: CGFloat = 92
+        static let railHorizontalPadding: CGFloat = railRoom(92, phone: 48)
         static let railTopPadding: CGFloat = 0
-        static let sectionHeaderHorizontalPadding: CGFloat = 132
+        static let sectionHeaderHorizontalPadding: CGFloat = railRoom(132, phone: 56)
         static let heroArtworkLeadingBleed: CGFloat = -188
         static let heroArtworkTrailingBleed: CGFloat = -24
-        static let heroContentLeading: CGFloat = 136
+        static let heroContentLeading: CGFloat = railRoom(136, phone: 64)
         static let heroContentTrailing: CGFloat = 136
         static let heroContentVertical: CGFloat = 336
         static let heroActionTopPadding: CGFloat = 8

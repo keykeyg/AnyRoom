@@ -46,6 +46,8 @@ public final class PlayStationHub: ObservableObject {
     /// Sony's page that shows the "npsso" sign-in code once you're signed in to playstation.com.
     public static let npssoURL = URL(string: "https://ca.account.sony.com/api/v1/ssocookie")!
     public static let signInURL = URL(string: "https://www.playstation.com/")!
+    /// Sony account page; it asks you to sign in first, which sets the npsso cookie (iPhone sign-in).
+    public static let accountPageURL = URL(string: "https://my.account.sony.com/central/management/")!
 
     private init() {
         _ = chiaki_session_bridge_init()
