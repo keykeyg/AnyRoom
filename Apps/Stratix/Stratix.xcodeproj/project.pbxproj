@@ -87,6 +87,7 @@
 		AA0001000000000000000021 /* CloudLibraryHomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0002000000000000000017 /* CloudLibraryHomeScreen.swift */; };
 		AA0001000000000000000022 /* CloudLibraryLibraryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0002000000000000000018 /* CloudLibraryLibraryScreen.swift */; };
 		AA0001000000000000000024 /* GlassCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0002000000000000000020 /* GlassCard.swift */; };
+		AA0001000000000000000098 /* PlatformShims.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0002000000000000000098 /* PlatformShims.swift */; };
 		AA0001000000000000000025 /* MediaTileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0002000000000000000021 /* MediaTileView.swift */; };
 		AA0001000000000000000026 /* SideRailNavigationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0002000000000000000022 /* SideRailNavigationView.swift */; };
 		AA0001000000000000000027 /* ChipGroupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0002000000000000000023 /* ChipGroupView.swift */; };
@@ -365,6 +366,7 @@
 		AA0002000000000000000017 /* CloudLibraryHomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudLibraryHomeScreen.swift; sourceTree = "<group>"; };
 		AA0002000000000000000018 /* CloudLibraryLibraryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudLibraryLibraryScreen.swift; sourceTree = "<group>"; };
 		AA0002000000000000000020 /* GlassCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassCard.swift; sourceTree = "<group>"; };
+		AA0002000000000000000098 /* PlatformShims.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformShims.swift; sourceTree = "<group>"; };
 		AA0002000000000000000021 /* MediaTileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaTileView.swift; sourceTree = "<group>"; };
 		AA0002000000000000000022 /* SideRailNavigationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SideRailNavigationView.swift; sourceTree = "<group>"; };
 		AA0002000000000000000023 /* ChipGroupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipGroupView.swift; sourceTree = "<group>"; };
@@ -905,6 +907,7 @@
 			isa = PBXGroup;
 			children = (
 				AA0002000000000000000020 /* GlassCard.swift */,
+				AA0002000000000000000098 /* PlatformShims.swift */,
 				AA0002000000000000000021 /* MediaTileView.swift */,
 				AA0002000000000000000022 /* SideRailNavigationView.swift */,
 				AA0002000000000000000023 /* ChipGroupView.swift */,
@@ -1614,6 +1617,7 @@
 				F0A1B2C3D4E5F60718293A72 /* MetalVideoRendererDrawPipeline.swift in Sources */,
 				F0A1B2C3D4E5F60718293A74 /* MetalVideoRendererPresentationResources.swift in Sources */,
 				AA0001000000000000000024 /* GlassCard.swift in Sources */,
+				AA0001000000000000000098 /* PlatformShims.swift in Sources */,
 				AA0001000000000000000025 /* MediaTileView.swift in Sources */,
 				AA0001000000000000000026 /* SideRailNavigationView.swift in Sources */,
 				AA0001000000000000000027 /* ChipGroupView.swift in Sources */,
