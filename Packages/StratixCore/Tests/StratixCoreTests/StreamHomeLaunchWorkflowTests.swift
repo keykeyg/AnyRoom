@@ -38,7 +38,7 @@ struct StreamHomeLaunchWorkflowTests {
             makeSession: { client, bridge, config, preferences in
                 await makeStreamingSession()
             },
-            connectHome: { _, _ in
+            connectHome: { _, _, _ in
                 await events.append("connect")
             }
         )
@@ -65,7 +65,7 @@ struct StreamHomeLaunchWorkflowTests {
         var publishedBatches: [[StreamAction]] = []
         let workflow = StreamHomeLaunchWorkflow(
             makeSession: { _, _, _, _ in await makeStreamingSession() },
-            connectHome: { _, _ in }
+            connectHome: { _, _, _ in }
         )
 
         await workflow.run(

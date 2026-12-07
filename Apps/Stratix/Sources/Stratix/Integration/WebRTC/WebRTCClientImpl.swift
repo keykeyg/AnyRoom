@@ -179,6 +179,31 @@ public final class WebRTCClientImpl: NSObject, WebRTCBridge, @unchecked Sendable
 #endif
     }
 
+    /// `close()` drops the peer connection. A retry reuses this bridge, so build a fresh peer
+    /// connection (same settings as `init`) the next time a connection is set up.
+    func rebuildPeerConnectionIfNeeded() {
+        guard peerConnection == nil else { return }
+        let config = RTCConfiguration()
+        config.iceServers = []
+        config.sdpSemantics = .unifiedPlan
+        config.bundlePolicy = .maxBundle
+        config.rtcpMuxPolicy = .require
+
+        let constraints = RTCMediaConstraints(
+            mandatoryConstraints: nil,
+            optionalConstraints: ["DtlsSrtpKeyAgreement": "true"]
+        )
+        peerConnection = factory.peerConnection(
+            with: config,
+            constraints: constraints,
+            delegate: self
+        )
+        callbackStateBox.refreshRuntime(peerConnection: peerConnection, dataChannels: [:])
+#if os(tvOS)
+        RTCAudioSession.sharedInstance().add(self)
+#endif
+    }
+
     /// Removes tvOS audio-session observation when the bridge is released.
     deinit {
 #if os(tvOS)

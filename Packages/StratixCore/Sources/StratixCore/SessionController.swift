@@ -86,6 +86,16 @@ public final class SessionController {
         let userToken: String
     }
 
+    /// Sign-in material for a console (xHome) stream. Each part is best effort: a console
+    /// stream can still be attempted with the current tokens when a refresh fails.
+    struct HomeConnectAuth: Sendable {
+        let tokens: StreamTokens?
+        let userToken: String?
+        let notes: [String]
+
+        static let none = HomeConnectAuth(tokens: nil, userToken: nil, notes: [])
+    }
+
     public private(set) var authState: SessionAuthState = .unknown
     public private(set) var lastAuthError: String?
     public private(set) var xcloudRegions: [LoginRegion] = []
@@ -235,6 +245,25 @@ public final class SessionController {
     /// Fetches the long-lived token needed by the xCloud `/connect` flow.
     func fetchLPTForCloudConnect() async throws -> String {
         try await authClient.fetchLPTForCloudConnect()
+    }
+
+    /// Fresh stream tokens and the `/connect` user token for a console-stream launch.
+    /// The reference clients send the same token to console sessions as to cloud sessions.
+    func homeConnectAuth(logContext: String) async -> HomeConnectAuth {
+        var notes: [String] = []
+        var tokens: StreamTokens?
+        do {
+            tokens = try await refreshStreamTokens(logContext: logContext)
+        } catch {
+            notes.append("Couldn't refresh Xbox sign-in (using the current one): \(error.localizedDescription)")
+        }
+        var userToken: String?
+        do {
+            userToken = try await fetchLPTForCloudConnect()
+        } catch {
+            notes.append("Couldn't get the console sign-in token: \(error.localizedDescription)")
+        }
+        return HomeConnectAuth(tokens: tokens, userToken: userToken, notes: notes)
     }
 
     /// Refreshes stream tokens and fetches the connect user token for a cloud-stream launch.

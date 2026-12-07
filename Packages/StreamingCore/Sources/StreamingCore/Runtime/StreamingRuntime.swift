@@ -3,6 +3,7 @@
 //
 
 import Foundation
+import DiagnosticsKit
 import StratixModels
 import InputBridge
 import XCloudAPI
@@ -88,10 +89,12 @@ actor StreamingRuntime {
         resetForConnect()
         await publishSnapshot()
 
+        StreamTrace.shared.add("Starting \(type == .home ? "console" : "cloud") stream")
         do {
             let startResp = try await apiClient.startStream(type: type, targetId: targetId, preferences: streamPreferences)
             let streamSession = StreamSession(apiClient: apiClient, response: startResp)
             session = streamSession
+            StreamTrace.shared.add("Session created")
 
             await notifyLifecycle(.provisioning)
 
@@ -126,11 +129,43 @@ actor StreamingRuntime {
                     )
                 }
             } else {
-                try await streamSession.waitUntilReady()
+                // Console (xHome) sessions follow the same contract as the reference clients
+                // (Greenlight, xbox-xcloud-player): WebRTC starts only once the session is
+                // "Provisioned"; "ReadyToConnect" means the service first wants the /connect
+                // sign-in token. Waking a console from standby can take a while, hence 120s.
+                let initialHomeState = try await streamSession.waitUntilReadyOrProvisioned(timeout: 120)
                 await notifyLifecycle(.readyToConnect)
+                if initialHomeState == .readyToConnect {
+                    var signInSent = false
+                    if let connectUserToken = msaUserToken, !connectUserToken.isEmpty {
+                        do {
+                            try await streamSession.sendMSALAuth(userToken: connectUserToken)
+                            signInSent = true
+                            StreamTrace.shared.add("Sign-in token sent to console session")
+                        } catch {
+                            StreamTrace.shared.add("Sending sign-in token failed: \(error.localizedDescription)")
+                            streamLogger.error("xHome /connect failed: \(error.localizedDescription, privacy: .public)")
+                        }
+                    } else {
+                        StreamTrace.shared.add("No sign-in token available for the console session")
+                    }
+                    await notifyLifecycle(.provisioning)
+                    if signInSent {
+                        try await streamSession.waitUntilProvisioned(timeout: 120)
+                    } else {
+                        // Without the sign-in step the session may never report Provisioned.
+                        // Give it a short while, then try the video connection anyway.
+                        do {
+                            try await streamSession.waitUntilProvisioned(timeout: 20)
+                        } catch let error as StreamError where error.message.hasPrefix("Timed out") {
+                            StreamTrace.shared.add("Console didn't report Provisioned; trying the video connection anyway")
+                        }
+                    }
+                }
             }
 
             await notifyLifecycle(.connectingWebRTC)
+            StreamTrace.shared.add("Console/server ready, starting video connection")
 
             bridge.applyH264CodecPreferences()
             let offer = try await bridge.createOffer()
@@ -178,6 +213,7 @@ actor StreamingRuntime {
                 preferIPv6: streamPreferences.preferIPv6
             )
             streamLogger.info("Remote ICE candidates received: \(remoteCandidates.count, privacy: .public)")
+            StreamTrace.shared.add("Network candidates: \(localCandidates.count) local, \(remoteCandidates.count) from Xbox")
 
             if remoteCandidates.isEmpty {
                 streamLogger.warning("No remote ICE candidates returned by server; continuing with SDP-only/embedded candidates path")
@@ -201,19 +237,23 @@ actor StreamingRuntime {
             streamLogger.info("Stream keepalive started")
 
             try await waitForPeerConnectionConnected()
+            StreamTrace.shared.add("Connected")
             await notifyLifecycle(.connected)
         } catch let error as StreamError {
             await teardownActiveConnection()
             streamLogger.error("Stream failed [\(error.code.rawValue, privacy: .public)]: \(error.message, privacy: .public)")
+            StreamTrace.shared.add("FAILED [\(error.code.rawValue)]: \(error.message)")
             await notifyLifecycle(.failed(error))
         } catch let error as APIError {
             await teardownActiveConnection()
             let streamError = StreamError(code: .signaling, message: error.localizedDescription)
             streamLogger.error("Stream failed [\(streamError.code.rawValue, privacy: .public)]: \(streamError.message, privacy: .public)")
+            StreamTrace.shared.add("FAILED [\(streamError.code.rawValue)]: \(streamError.message)")
             await notifyLifecycle(.failed(streamError))
         } catch {
             await teardownActiveConnection()
             streamLogger.error("Stream failed [unknown]: \(error.localizedDescription, privacy: .public)")
+            StreamTrace.shared.add("FAILED [unknown]: \(error.localizedDescription)")
             await notifyLifecycle(.failed(StreamError(code: .unknown, message: error.localizedDescription)))
         }
     }
@@ -246,6 +286,7 @@ actor StreamingRuntime {
                 delegateBox.currentDelegate()?.lifecycle == .connected
             }
             if shouldFail {
+                StreamTrace.shared.add("Connection lost: \(state.rawValue)")
                 await notifyLifecycle(.failed(StreamError(code: .webrtc, message: "Connection lost: \(state)")))
             }
         case .closed:
@@ -630,6 +671,7 @@ actor StreamingRuntime {
             let state = await bridge.connectionState
             if lastLoggedState != state {
                 streamLogger.info("Peer connection state during startup: \(state.rawValue, privacy: .public)")
+                StreamTrace.shared.add("Video connection: \(state.rawValue)")
                 lastLoggedState = state
             }
             switch state {

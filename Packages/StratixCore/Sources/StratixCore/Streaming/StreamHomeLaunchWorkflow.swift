@@ -10,7 +10,7 @@ import DiagnosticsKit
 
 final class StreamHomeLaunchWorkflow {
     typealias SessionFactory = @Sendable (XCloudAPIClient, any WebRTCBridge, StreamingConfig, StreamPreferences) async -> any StreamingSessionFacade
-    typealias HomeConnect = @Sendable (any StreamingSessionFacade, String) async -> Void
+    typealias HomeConnect = @Sendable (any StreamingSessionFacade, String, String?) async -> Void
 
     private let launchConfigurationService: StreamLaunchConfigurationService
     private let overlayVisibilityCoordinator: StreamOverlayVisibilityCoordinator
@@ -35,8 +35,8 @@ final class StreamHomeLaunchWorkflow {
                 )
             }
         },
-        connectHome: @escaping HomeConnect = { session, consoleId in
-            await session.connect(type: .home, targetId: consoleId, msaUserToken: nil)
+        connectHome: @escaping HomeConnect = { session, consoleId, userToken in
+            await session.connect(type: .home, targetId: consoleId, msaUserToken: userToken)
         }
     ) {
         self.launchConfigurationService = launchConfigurationService
@@ -114,9 +114,21 @@ final class StreamHomeLaunchWorkflow {
             environment.logger.info(line)
         }
 
+        let connectAuth = await environment.connectAuth()
+        for note in connectAuth.notes {
+            StreamTrace.shared.add(note)
+            environment.logger.warning(note)
+        }
+        let tokens: StreamTokens
+        if let refreshed = connectAuth.tokens, !refreshed.xhomeToken.isEmpty, !refreshed.xhomeHost.isEmpty {
+            tokens = refreshed
+        } else {
+            tokens = environment.tokens
+        }
+
         let client = XCloudAPIClient(
-            baseHost: environment.tokens.xhomeHost,
-            gsToken: environment.tokens.xhomeToken,
+            baseHost: tokens.xhomeHost,
+            gsToken: tokens.xhomeToken,
             session: environment.apiSession
         )
         let session = await makeSession(client, bridge, launch.config, launch.preferences)
@@ -143,6 +155,6 @@ final class StreamHomeLaunchWorkflow {
             metadata: ["context": "home", "target_id": console.serverId]
         )
 
-        await connectHome(session, console.serverId)
+        await connectHome(session, console.serverId, connectAuth.userToken)
     }
 }

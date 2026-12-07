@@ -19,6 +19,8 @@ struct StreamHomeLaunchWorkflowEnvironment {
     let apiSession: URLSession
     let publish: @Sendable @MainActor ([StreamAction]) -> Void
     let onLifecycleChange: @Sendable @MainActor (StreamSessionLifecycleEvent) -> Void
+    /// Fresh tokens plus the `/connect` user token for the console session (best effort).
+    var connectAuth: @Sendable () async -> SessionController.HomeConnectAuth = { .none }
 }
 
 struct StreamCloudLaunchWorkflowEnvironment {

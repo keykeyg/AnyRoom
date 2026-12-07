@@ -35,7 +35,7 @@ struct StreamLaunchConfigurationService: Sendable {
     func resolvedHomeLaunchConfiguration(
         environment: StreamLaunchEnvironment
     ) -> StreamLaunchConfiguration {
-        let resolved = configBuilder.resolveProfile(streamSettings: environment.streamSettings)
+        let resolved = configBuilder.resolveHomeProfile(streamSettings: environment.streamSettings)
         let preferences = configBuilder.makeStreamPreferences(
             profile: resolved.profile,
             streamSettings: environment.streamSettings,

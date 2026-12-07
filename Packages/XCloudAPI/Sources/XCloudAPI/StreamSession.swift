@@ -46,6 +46,7 @@ public actor StreamSession {
         onIntermediateState: (@Sendable (String, Int?) -> Void)? = nil
     ) async throws -> State {
         let deadline = Date().addingTimeInterval(timeout)
+        var lastSeenState = "none"
         while Date() < deadline {
             let stateResp: StreamStateResponse
             do {
@@ -56,6 +57,10 @@ public actor StreamSession {
             }
 
             logger.info("Session state: \(stateResp.state)")
+            if stateResp.state != lastSeenState {
+                lastSeenState = stateResp.state
+                StreamTrace.shared.add("Xbox service state: \(stateResp.state)")
+            }
 
             if targetStates.contains(stateResp.state) {
                 switch stateResp.state {
@@ -88,12 +93,18 @@ public actor StreamSession {
                     logger.error("Session error from server: \(err.code): \(err.message)")
                     throw StreamError(code: .signaling, message: "\(err.code): \(err.message)")
                 }
+                if stateResp.state == "Failed" {
+                    throw StreamError(code: .signaling, message: "The Xbox service reported Failed with no details")
+                }
                 logger.warning("Unknown session state: \(stateResp.state)")
             }
             try await Task.sleep(nanoseconds: UInt64(pollInterval * 1_000_000_000))
         }
-        let wanted = targetStates.sorted().joined(separator: ", ")
-        throw StreamError(code: .signaling, message: "Timed out waiting for \(wanted)")
+        let wanted = targetStates.sorted().joined(separator: " or ")
+        throw StreamError(
+            code: .signaling,
+            message: "Timed out after \(Int(timeout))s waiting for \(wanted) (last state: \(lastSeenState))"
+        )
     }
 
     /// Waits until the server signals ReadyToConnect, then returns.

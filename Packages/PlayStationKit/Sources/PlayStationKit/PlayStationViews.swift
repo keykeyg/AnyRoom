@@ -19,6 +19,36 @@ let psMenuHint = "The ••• button, or OPTIONS + SHARE on the controller, op
 #endif
 
 extension View {
+    /// Standard controls are tiny once a TV-sized screen is scaled to a phone; size them up there.
+    @ViewBuilder func psPhoneControl(prominent: Bool = false) -> some View {
+        #if os(tvOS)
+        self
+        #else
+        if prominent {
+            self.font(.system(size: 32, weight: .bold, design: .rounded))
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+        } else {
+            self.font(.system(size: 28, weight: .semibold, design: .rounded))
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+        }
+        #endif
+    }
+
+    /// A text box that is visibly a text box on iPhone.
+    @ViewBuilder func psPhoneField() -> some View {
+        #if os(tvOS)
+        self
+        #else
+        self.font(.system(size: 34, weight: .semibold, design: .rounded))
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.45), lineWidth: 2))
+        #endif
+    }
+
     @ViewBuilder func psCardStyle() -> some View {
         #if os(tvOS)
         self.buttonStyle(.card)
@@ -193,6 +223,7 @@ struct PSPairingView: View {
                 Text("Paired. Pick the console on the Consoles page to play.")
                     .font(.system(size: ps(26), weight: .medium, design: .rounded))
                 Button("Done", action: onDone)
+                    .psPhoneControl(prominent: true)
             } else if !hub.isSignedIn {
                 signInStep
             } else {
@@ -291,6 +322,7 @@ struct PSPairingView: View {
                 .fixedSize(horizontal: false, vertical: true)
             TextField("8-digit PIN", text: $pin)
                 .keyboardType(.numberPad)
+                .psPhoneField()
             HStack(spacing: 24) {
                 Button(working ? "Pairing…" : "Pair") {
                     working = true; message = nil
@@ -304,7 +336,10 @@ struct PSPairingView: View {
                         working = false
                     }
                 }
+                .psPhoneControl(prominent: true)
+                .disabled(pin.count < 8)
                 Button("Use a different PSN account") { hub.signOut() }
+                    .psPhoneControl()
             }
             if !hub.psnOnlineId.isEmpty {
                 Text("Signed in as \(hub.psnOnlineId)")
@@ -318,8 +353,8 @@ struct PSPairingView: View {
                     message = "Copied. On the Apple TV's pairing screen, paste it with the Apple TV keyboard on your iPhone."
                 } label: {
                     Label("Copy sign-in code for Apple TV", systemImage: "appletv")
-                        .font(.system(size: ps(22), weight: .semibold, design: .rounded))
                 }
+                .psPhoneControl()
             }
             #endif
         }
@@ -403,7 +438,10 @@ struct PSStreamScreen: View {
             }
         }
         .ignoresSafeArea()
-        .onAppear { session.resume() }
+        .onAppear {
+            chiaki_session_bridge_clear_recent_log()
+            session.resume()
+        }
         .onDisappear { session.shutdown() }
         .onReceive(session.$menuRequestToken.dropFirst()) { _ in showMenu = true }
         .onReceive(session.$state) { state in handle(state) }
@@ -456,15 +494,40 @@ struct PSStreamScreen: View {
         }
     }
 
+    /// The most useful recent engine lines: errors and warnings first, then the last few steps.
+    private var failureLogLines: [String] {
+        let all = chiaki_session_bridge_recent_log()
+        let problems = all.filter { $0.hasPrefix("E ") || $0.hasPrefix("W ") }.suffix(8)
+        let lastSteps = all.suffix(4).filter { !problems.contains($0) }
+        return Array(problems) + lastSteps
+    }
+
     private func failure(_ title: String, detail: String) -> some View {
         VStack(spacing: 18) {
-            Text(title).font(.system(size: ps(32), weight: .bold, design: .rounded))
-            Text(detail).font(.system(size: ps(22), weight: .medium, design: .rounded)).multilineTextAlignment(.center)
+            Text(title).font(.system(size: ps(36), weight: .bold, design: .rounded))
+            Text(detail).font(.system(size: ps(28), weight: .semibold, design: .rounded)).multilineTextAlignment(.center)
             Text("If the console is in rest mode, wake it first. If it was paired from another app or reset, pair it again.")
+                .font(.system(size: ps(22), weight: .medium, design: .rounded))
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
+            let lines = failureLogLines
+            if !lines.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("What happened (send a screenshot or photo of this):")
+                        .font(.system(size: ps(22), weight: .semibold, design: .rounded))
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: ps(20), weight: .regular, design: .rounded))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 10)
+            }
             Button("Back") { exit() }
+                .psPhoneControl(prominent: true)
         }
-        .frame(maxWidth: 1100)
+        .frame(maxWidth: 1500)
         .padding(40)
         .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 20))
     }

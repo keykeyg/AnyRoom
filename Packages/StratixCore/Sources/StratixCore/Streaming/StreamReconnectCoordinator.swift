@@ -24,6 +24,12 @@ actor StreamReconnectCoordinator {
     private var lastLaunchTarget: StreamLaunchTarget?
     private var lastStreamBridge: (any WebRTCBridge)?
     private var reconnectTask: Task<Void, Never>?
+    /// Identifies the current reconnect task so a finished older one can't clear a newer one.
+    private var reconnectTaskID = 0
+    /// True once the reconnect task is past its delay and is relaunching the stream.
+    private var isRelaunching = false
+    /// A failure the relaunched session reported before the relaunch call had returned.
+    private var failureDuringRelaunch: (trigger: StreamReconnectTrigger, intent: StreamingDisconnectIntent)?
 
     init(policy: StreamReconnectPolicy = StreamReconnectPolicy()) {
         self.policy = policy
@@ -40,6 +46,9 @@ actor StreamReconnectCoordinator {
     func reset() {
         reconnectTask?.cancel()
         reconnectTask = nil
+        reconnectTaskID &+= 1
+        isRelaunching = false
+        failureDuringRelaunch = nil
         reconnectAttempts = 0
         lastLaunchTarget = nil
         lastStreamBridge = nil
@@ -64,8 +73,12 @@ actor StreamReconnectCoordinator {
                     reconnectOutcome: .success
                 )
             }
-            reconnectTask?.cancel()
-            reconnectTask = nil
+            // A relaunch that just connected is the task itself: let it finish on its own.
+            if !isRelaunching {
+                reconnectTask?.cancel()
+                reconnectTask = nil
+            }
+            failureDuringRelaunch = nil
             reconnectAttempts = 0
             await environment.publish([
                 .reconnectCompleted,
@@ -111,6 +124,9 @@ actor StreamReconnectCoordinator {
         guard decision.shouldReconnect else {
             reconnectTask?.cancel()
             reconnectTask = nil
+            isRelaunching = false
+            failureDuringRelaunch = nil
+            StreamTrace.shared.add("Not retrying: \(String(describing: decision.suppressionReason ?? .attemptsExhausted))")
             if reconnectAttempts > 0 {
                 StreamMetricsPipeline.shared.recordMilestone(
                     .reconnectFailure,
@@ -130,13 +146,21 @@ actor StreamReconnectCoordinator {
             return
         }
 
-        guard reconnectTask == nil,
-              let target = lastLaunchTarget,
+        guard let target = lastLaunchTarget,
               let bridge = lastStreamBridge else {
+            return
+        }
+        guard reconnectTask == nil else {
+            // The relaunched session failed before the relaunch call returned. Retry once it has
+            // (see finishRelaunch) instead of dropping the failure and stalling.
+            if isRelaunching {
+                failureDuringRelaunch = (trigger, intent)
+            }
             return
         }
 
         reconnectAttempts += 1
+        StreamTrace.shared.add("Retry \(reconnectAttempts) of \(policy.maxAttempts) in a moment")
         StreamMetricsPipeline.shared.recordMilestone(
             .reconnectAttempt,
             context: metricsContext,
@@ -150,17 +174,37 @@ actor StreamReconnectCoordinator {
             .reconnectScheduled(attempt: reconnectAttempts, trigger: trigger)
         ])
 
+        reconnectTaskID &+= 1
+        let taskID = reconnectTaskID
         reconnectTask = Task { [weak self, policy, launcher = environment.launcher] in
             try? await Task.sleep(for: policy.retryDelay)
             guard !Task.isCancelled else { return }
+            guard await self?.beginRelaunch(taskID: taskID) == true else { return }
             await launcher.disconnectCurrentSession()
             await launcher.relaunch(target, bridge)
-            await self?.clearReconnectTask()
+            await self?.finishRelaunch(taskID: taskID, environment: environment)
         }
     }
 
-    private func clearReconnectTask() {
+    private func beginRelaunch(taskID: Int) -> Bool {
+        guard reconnectTaskID == taskID, reconnectTask != nil else { return false }
+        isRelaunching = true
+        return true
+    }
+
+    /// Runs when a relaunch call has returned: frees the slot and, if the relaunched session
+    /// already failed, schedules the next attempt (or reports that attempts ran out).
+    private func finishRelaunch(taskID: Int, environment: StreamReconnectEnvironment) async {
+        guard reconnectTaskID == taskID else { return }
         reconnectTask = nil
+        isRelaunching = false
+        guard let pending = failureDuringRelaunch else { return }
+        failureDuringRelaunch = nil
+        await scheduleReconnectIfNeeded(
+            trigger: pending.trigger,
+            intent: pending.intent,
+            environment: environment
+        )
     }
 
     private var metricsContext: StreamMetricsLaunchContext? {

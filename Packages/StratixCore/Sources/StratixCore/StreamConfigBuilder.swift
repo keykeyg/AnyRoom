@@ -99,6 +99,29 @@ public final class StreamConfigBuilder: Sendable {
         return ProfileResolutionResult(profile: profile, migrationNote: migrationNote)
     }
 
+    /// Profile for a console (xHome) stream. Consoles stream at 1080p at most, and the reference
+    /// clients present a Windows / 1920x1080 device profile for them, so presets that resolve to
+    /// the cloud-only 1440p profiles are capped at 1080p here (bitrate and frame rate are kept).
+    public func resolveHomeProfile(streamSettings: SettingsStore.StreamSettings) -> ProfileResolutionResult {
+        let resolved = resolveProfile(streamSettings: streamSettings)
+        switch resolved.profile.profileId {
+        case .p1440, .p1080HQ:
+            let capped = ResolvedStreamProfile(
+                qualityPreset: resolved.profile.qualityPreset,
+                profileId: .p1080,
+                apiResolutionMode: apiResolutionMode(for: .p1080),
+                dimensions: dimensions(for: .p1080),
+                preferredFPS: resolved.profile.preferredFPS,
+                lowLatencyMode: resolved.profile.lowLatencyMode,
+                maxVideoBitrateKbps: resolved.profile.maxVideoBitrateKbps,
+                bitrateCapSource: resolved.profile.bitrateCapSource
+            )
+            return ProfileResolutionResult(profile: capped, migrationNote: resolved.migrationNote)
+        case .p720, .p1080:
+            return resolved
+        }
+    }
+
     public func makeStreamingConfig(
         profile: ResolvedStreamProfile,
         streamSettings: SettingsStore.StreamSettings

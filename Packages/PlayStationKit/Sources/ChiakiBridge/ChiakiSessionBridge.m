@@ -2,6 +2,7 @@
 // ObjC bridge to Chiaki session API for iOS
 
 #import "ChiakiSessionBridge.h"
+#import <os/lock.h>
 #import "PyluxChiakiLog.h"
 #import <dispatch/dispatch.h>
 #include <chiaki/config.h>
@@ -40,9 +41,54 @@ typedef struct {
 #endif
 } iOSChiakiSession;
 
+// The last lines libchiaki logged for the current session, shown on the "stream ended" screen so
+// a screenshot says what went wrong. In memory only.
+#define PYLUX_RECENT_LOG_CAPACITY 60
+static os_unfair_lock s_recent_log_lock = OS_UNFAIR_LOCK_INIT;
+static NSMutableArray<NSString *> *s_recent_log;
+
+static void recent_log_add(ChiakiLogLevel level, const char *msg)
+{
+    if (!msg)
+        return;
+    NSString *text = [NSString stringWithUTF8String:msg];
+    if (!text)
+        return;
+    const char *tag = level == CHIAKI_LOG_ERROR ? "E" : (level == CHIAKI_LOG_WARNING ? "W" : "I");
+    NSString *line = [NSString stringWithFormat:@"%s %@", tag, text];
+    os_unfair_lock_lock(&s_recent_log_lock);
+    if (!s_recent_log)
+        s_recent_log = [NSMutableArray array];
+    [s_recent_log addObject:line];
+    if (s_recent_log.count > PYLUX_RECENT_LOG_CAPACITY)
+        [s_recent_log removeObjectsInRange:NSMakeRange(0, s_recent_log.count - PYLUX_RECENT_LOG_CAPACITY)];
+    os_unfair_lock_unlock(&s_recent_log_lock);
+}
+
+NSArray<NSString *> *chiaki_session_bridge_recent_log(void)
+{
+    os_unfair_lock_lock(&s_recent_log_lock);
+    NSArray<NSString *> *copy = s_recent_log ? [s_recent_log copy] : @[];
+    os_unfair_lock_unlock(&s_recent_log_lock);
+    return copy;
+}
+
+void chiaki_session_bridge_clear_recent_log(void)
+{
+    os_unfair_lock_lock(&s_recent_log_lock);
+    [s_recent_log removeAllObjects];
+    os_unfair_lock_unlock(&s_recent_log_lock);
+}
+
 static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 {
     (void)user;
+    recent_log_add(level, msg);
+#if !DEBUG
+    // Release builds keep the system log to errors, as before; the rest stays in memory above.
+    if (level != CHIAKI_LOG_ERROR)
+        return;
+#endif
     // Use DEFAULT (not INFO) so messages are persisted and visible via idevicesyslog.
     // INFO messages are dropped by the OS unless a logging profile is installed.
     os_log_type_t type = OS_LOG_TYPE_DEFAULT;
@@ -172,7 +218,8 @@ ChiakiSessionRef chiaki_session_bridge_create(const ChiakiSessionBridgeConnectIn
         if (err_code) *err_code = CHIAKI_ERR_MEMORY;
         return NULL;
     }
-    pylux_chiaki_log_init(s->log, log_cb, NULL);
+    // Info and warnings too (not verbose/debug) so the in-memory trail shows how far it got.
+    chiaki_log_init(s->log, CHIAKI_LOG_ERROR | CHIAKI_LOG_WARNING | CHIAKI_LOG_INFO, log_cb, NULL);
 
     ChiakiConnectInfo ci = { 0 };
     ci.ps5 = connect_info->ps5;

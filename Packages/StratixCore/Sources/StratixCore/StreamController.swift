@@ -123,7 +123,26 @@ public final class StreamController {
         }
     }
 
+    /// True from a launch the person asked for until they leave the stream. Automatic retries
+    /// run only in between, so nothing reconnects in the background after they exit.
+    @ObservationIgnored private var userWantsStream = false
+
+    /// A failed or ended session left over from an earlier launch would turn the next launch
+    /// into a no-op ("a session is already active"), so it is cleared first.
+    private func prepareForUserLaunch() async {
+        userWantsStream = true
+        StreamTrace.shared.clear()
+        guard let session = state.streamingSession else { return }
+        switch session.lifecycle {
+        case .failed, .disconnected:
+            await performStopStreaming()
+        default:
+            break
+        }
+    }
+
     public func startHomeStream(console: RemoteConsole, bridge: any WebRTCBridge) async {
+        await prepareForUserLaunch()
         if let startHomeWorkflow {
             await startHomeWorkflow(console, bridge)
         } else {
@@ -132,6 +151,7 @@ public final class StreamController {
     }
 
     public func startCloudStream(titleId: TitleID, bridge: any WebRTCBridge) async {
+        await prepareForUserLaunch()
         if let startCloudWorkflow {
             await startCloudWorkflow(titleId, bridge)
         } else {
@@ -140,6 +160,7 @@ public final class StreamController {
     }
 
     public func stopStreaming() async {
+        userWantsStream = false
         if let stopWorkflow {
             await stopWorkflow()
         } else {
@@ -239,6 +260,10 @@ public final class StreamController {
                     Task { @MainActor in
                         await self?.handleLifecycleEvent(event)
                     }
+                },
+                connectAuth: { [weak dependencies] in
+                    guard let dependencies else { return .none }
+                    return await dependencies.sessionController.homeConnectAuth(logContext: "console stream start")
                 }
             )
         )
@@ -344,6 +369,9 @@ public final class StreamController {
 #endif
 
     private func handleLifecycleEvent(_ event: StreamSessionLifecycleEvent) async {
+        // After the person has left the stream, late events from a session that is being torn
+        // down must not schedule a reconnect.
+        guard userWantsStream else { return }
         await streamReconnectCoordinator.handleLifecycleChange(
             event: event,
             environment: StreamReconnectEnvironment(
@@ -362,7 +390,7 @@ public final class StreamController {
                         )
                     },
                     relaunch: { [weak self] target, bridge in
-                        guard let self else { return }
+                        guard let self, self.userWantsStream else { return }
                         switch target {
                         case .cloud(let titleId):
                             await self.performStartCloudStream(titleId: titleId, bridge: bridge)
@@ -371,6 +399,11 @@ public final class StreamController {
                                 let console = self.dependencies?.consoleController.consoles.first(where: { $0.serverId == consoleId })
                             else { return }
                             await self.performStartHomeStream(console: console, bridge: bridge)
+                        }
+                        if !self.userWantsStream {
+                            // The person left while this retry was starting: don't leave a
+                            // half-started session (or a hidden shell) behind.
+                            await self.performStopStreaming()
                         }
                     }
                 ),

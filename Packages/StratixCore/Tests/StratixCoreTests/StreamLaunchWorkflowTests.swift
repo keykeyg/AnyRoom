@@ -159,7 +159,7 @@ struct StreamLaunchWorkflowTests {
             makeSession: { _, _, _, _ in
                 await makeStreamingSession()
             },
-            connectHome: { _, _ in
+            connectHome: { _, _, _ in
                 await connectEvents.append("connect-start")
                 try? await Task.sleep(for: .milliseconds(100))
                 await connectEvents.append("connect-end")

@@ -3,6 +3,7 @@
 //
 
 import SwiftUI
+import DiagnosticsKit
 import PlayStationKit
 import StratixModels
 import StratixCore
@@ -21,8 +22,7 @@ struct StreamView: View {
     @State private var surfaceModel = StreamSurfaceModel()
     @State private var renderSurfaceCoordinator = RenderSurfaceCoordinator()
     @State private var rendererAttachmentCoordinator = RendererAttachmentCoordinator()
-    @State private var streamOpenedAt = Date()
-    @State private var failureDetails: [String] = []
+    @State private var failureDetails: [StreamTrace.Entry] = []
 
     /// Reads the current stream-related user settings from the shared settings store.
     private var streamSettings: SettingsStore.StreamSettings {
@@ -248,50 +248,56 @@ struct StreamView: View {
         if case .failed(let error) = session.lifecycle {
             VStack {
                 Spacer()
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text(failureTitle)
-                        .font(.headline)
+                        .font(.system(size: 40, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                     Text(error.description)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Press Play/Pause to open controls.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    if !failureDetails.isEmpty {
-                        Text("Details (send a photo of this):")
-                            .font(.caption2.weight(.semibold))
+                    if streamController.isReconnecting {
+                        Text("Trying again…")
+                            .font(.system(size: 26, weight: .medium, design: .rounded))
                             .foregroundStyle(.white.opacity(0.8))
-                            .padding(.top, 6)
-                        ForEach(Array(failureDetails.enumerated()), id: \.offset) { _, line in
-                            Text(line)
-                                .font(.system(size: 13, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.75))
+                    }
+                    if !failureDetails.isEmpty {
+                        Text("What happened (send a photo of this box):")
+                            .font(.system(size: 24, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.top, 8)
+                        ForEach(Array(failureDetails.enumerated()), id: \.offset) { _, entry in
+                            Text("\(entry.date.formatted(date: .omitted, time: .standard))  \(entry.message)")
+                                .font(.system(size: 24, weight: .regular, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.9))
                                 .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    Text(failureExitHint)
+                        .font(.system(size: 22, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .padding(.top, 6)
                 }
-                .padding(14)
-                .frame(maxWidth: failureDetails.isEmpty ? 720 : 1500, alignment: .leading)
-                .task {
-                    let since = streamOpenedAt.addingTimeInterval(-5)
-                    let lines = await Task.detached(priority: .utility) {
-                        StreamFailureDetails.recentLines(since: since)
-                    }.value
-                    failureDetails = lines
-                }
-                .background(Color.black.opacity(0.7))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.bottom, 40)
+                .padding(28)
+                .frame(maxWidth: 1500, alignment: .leading)
+                .background(Color.black.opacity(0.88))
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .padding(.bottom, 50)
             }
-            .padding(.horizontal, 40)
+            .padding(.horizontal, 60)
+            .task(id: error.description) {
+                failureDetails = StreamTrace.shared.recent(14)
+                // Pick up lines added just after the failure (for example the retry notice).
+                try? await Task.sleep(for: .seconds(1.5))
+                failureDetails = StreamTrace.shared.recent(14)
+            }
         }
     }
 
+    /// Shown at the top so it never covers the failure details at the bottom.
     private var reconnectBanner: some View {
         VStack {
-            Spacer()
             HStack(spacing: 12) {
                 ProgressView()
                     .tint(.white)
@@ -303,7 +309,8 @@ struct StreamView: View {
             .padding(.vertical, 14)
             .background(Color.black.opacity(0.78))
             .clipShape(Capsule())
-            .padding(.bottom, 52)
+            .padding(.top, 52)
+            Spacer()
         }
     }
 
@@ -337,6 +344,14 @@ struct StreamView: View {
     private var failureTitle: String {
         if case .home = context { return "Couldn't connect to your Xbox" }
         return "Cloud stream failed"
+    }
+
+    private var failureExitHint: String {
+        #if os(tvOS)
+        "Press Play/Pause on the remote for the menu, then Disconnect to go back."
+        #else
+        "Tap ••• for the menu, then Disconnect to go back."
+        #endif
     }
 
     @MainActor

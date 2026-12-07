@@ -205,4 +205,11 @@ const char *chiaki_session_bridge_error_string(int code);
 const char *chiaki_session_bridge_quit_reason_string(int reason);
 bool chiaki_session_bridge_quit_reason_is_error(int reason);
 
+#ifdef __OBJC__
+#import <Foundation/Foundation.h>
+/** The last lines libchiaki logged for the current session ("E"/"W"/"I" prefixed), oldest first. */
+NSArray<NSString *> * _Nonnull chiaki_session_bridge_recent_log(void);
+void chiaki_session_bridge_clear_recent_log(void);
+#endif
+
 #endif /* ChiakiSessionBridge_h */

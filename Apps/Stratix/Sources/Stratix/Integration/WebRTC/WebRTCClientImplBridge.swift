@@ -14,6 +14,9 @@ extension WebRTCClientImpl {
     /// Mirrors the active XCloud player setup: recvonly audio/video on tvOS plus
     /// the ordered control/input/message/chat data-channel bundle.
     public func applyH264CodecPreferences() {
+        // First bridge call of every connection attempt; after a failed attempt the peer
+        // connection was closed and has to be rebuilt.
+        rebuildPeerConnectionIfNeeded()
         guard let peerConnection else { return }
 #if os(tvOS)
         resetTVOSAudioStartGate(reason: "applyH264CodecPreferences")
