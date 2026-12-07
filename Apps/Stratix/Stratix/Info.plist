@@ -32,6 +32,10 @@
 	<array>
 		<string>_webrtc._udp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Anyroom doesn't use the camera. The streaming library it's built on includes camera support, so iOS requires this note.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Anyroom uses the microphone only for voice chat with your Xbox party, when you turn it on.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Stratix connects to your Xbox on the local network for xHome streaming.</string>
 	<key>NSMicrophoneUsageDescription</key>
