@@ -21,6 +21,8 @@ struct StreamView: View {
     @State private var surfaceModel = StreamSurfaceModel()
     @State private var renderSurfaceCoordinator = RenderSurfaceCoordinator()
     @State private var rendererAttachmentCoordinator = RendererAttachmentCoordinator()
+    @State private var streamOpenedAt = Date()
+    @State private var failureDetails: [String] = []
 
     /// Reads the current stream-related user settings from the shared settings store.
     private var streamSettings: SettingsStore.StreamSettings {
@@ -257,9 +259,28 @@ struct StreamView: View {
                     Text("Press Play/Pause to open controls.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                    if !failureDetails.isEmpty {
+                        Text("Details (send a photo of this):")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .padding(.top, 6)
+                        ForEach(Array(failureDetails.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(2)
+                        }
+                    }
                 }
                 .padding(14)
-                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: failureDetails.isEmpty ? 720 : 1500, alignment: .leading)
+                .task {
+                    let since = streamOpenedAt.addingTimeInterval(-5)
+                    let lines = await Task.detached(priority: .utility) {
+                        StreamFailureDetails.recentLines(since: since)
+                    }.value
+                    failureDetails = lines
+                }
                 .background(Color.black.opacity(0.7))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .padding(.bottom, 40)

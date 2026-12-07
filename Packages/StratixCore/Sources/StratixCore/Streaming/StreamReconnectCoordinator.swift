@@ -79,6 +79,11 @@ actor StreamReconnectCoordinator {
                 environment: environment
             )
 
+        case .disconnected where event.disconnectIntent == .reconnectTransition:
+            // The previous session being torn down *for* a reconnect. Treating it as a final
+            // disconnect cancelled the reconnect task that was mid-relaunch, so every retry died
+            // with URLError "cancelled" and hid the real first error.
+            break
         case .disconnected:
             await scheduleReconnectIfNeeded(
                 trigger: .disconnected(event.disconnectIntent),
