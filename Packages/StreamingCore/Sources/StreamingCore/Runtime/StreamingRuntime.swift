@@ -220,17 +220,26 @@ actor StreamingRuntime {
             } else {
                 let expandedCandidates = iceProcessor.expandCandidates(remoteCandidates)
                 streamLogger.info("Expanded remote ICE candidates: \(expandedCandidates.count, privacy: .public)")
+                // Like the reference clients, skip a candidate WebRTC refuses (consoles list some
+                // it can't use) and fail only when none could be added.
+                var acceptedCandidates = 0
+                var lastCandidateError: (any Error)?
                 for (index, candidate) in expandedCandidates.enumerated() {
                     do {
                         try await bridge.addRemoteIceCandidate(candidate)
+                        acceptedCandidates += 1
                     } catch {
+                        lastCandidateError = error
                         streamLogger.error(
                             "Failed adding remote ICE candidate \(index + 1)/\(expandedCandidates.count, privacy: .public): \(error.localizedDescription, privacy: .public)"
                         )
-                        throw error
                     }
                 }
-                streamLogger.info("Applied all remote ICE candidates")
+                StreamTrace.shared.add("Xbox candidates accepted: \(acceptedCandidates) of \(expandedCandidates.count)")
+                if acceptedCandidates == 0, let lastCandidateError {
+                    throw lastCandidateError
+                }
+                streamLogger.info("Applied remote ICE candidates")
             }
 
             await streamSession.startKeepalive()

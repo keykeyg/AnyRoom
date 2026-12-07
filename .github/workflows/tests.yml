@@ -11,6 +11,7 @@ on:
       - "Packages/StreamingCore/**"
       - "Packages/XCloudAPI/**"
       - "Packages/DiagnosticsKit/**"
+      - "Packages/StratixModels/**"
       - ".github/workflows/tests.yml"
 
 jobs:
@@ -28,6 +29,11 @@ jobs:
           set -o pipefail
           cd Packages/StratixCore
           swift test --filter "StreamReconnectCoordinatorTests|StreamReconnectPolicyTests|StreamHomeLaunchWorkflowTests|StreamLaunchWorkflowTests|StreamControllerTests|StreamLaunchConfigurationServiceTests" 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -150
+      - name: Xbox status-reply parsing tests
+        run: |
+          set -o pipefail
+          cd Packages/StratixModels
+          swift test --filter "StreamStateResponseDecodingTests" 2>&1 | tee -a "$RUNNER_TEMP/test.log" | tail -60
       - name: Errors as annotations
         if: failure()
         run: |

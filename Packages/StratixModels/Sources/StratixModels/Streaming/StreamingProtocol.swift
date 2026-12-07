@@ -42,6 +42,48 @@ public struct StreamStateResponse: Codable, Sendable, Equatable {
         self.state = state
         self.errorDetails = errorDetails
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case state
+        case errorDetails
+    }
+
+    private enum ErrorDetailsKeys: String, CodingKey {
+        case code
+        case message
+    }
+
+    /// The console (xHome) service always sends `errorDetails`, as an object whose fields are
+    /// null while nothing is wrong, and `code` can be a number. A strict decode of that object
+    /// failed every console stream on its first status poll, so only a non-empty code or
+    /// message counts as an error here.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        state = try container.decode(String.self, forKey: .state)
+        if let details = try? container.nestedContainer(keyedBy: ErrorDetailsKeys.self, forKey: .errorDetails) {
+            let code = Self.lenientString(in: details, forKey: .code)
+            let message = Self.lenientString(in: details, forKey: .message)
+            errorDetails = (code.isEmpty && message.isEmpty) ? nil : ErrorDetails(code: code, message: message)
+        } else {
+            errorDetails = nil
+        }
+    }
+
+    private static func lenientString(
+        in container: KeyedDecodingContainer<ErrorDetailsKeys>,
+        forKey key: ErrorDetailsKeys
+    ) -> String {
+        if let text = try? container.decodeIfPresent(String.self, forKey: key) {
+            return text
+        }
+        if let number = try? container.decodeIfPresent(Int.self, forKey: key) {
+            return String(number)
+        }
+        if let number = try? container.decodeIfPresent(Double.self, forKey: key) {
+            return String(number)
+        }
+        return ""
+    }
 }
 
 public struct SdpExchangeResponse: Codable, Sendable, Equatable {

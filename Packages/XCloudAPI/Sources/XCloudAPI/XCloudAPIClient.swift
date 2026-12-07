@@ -158,6 +158,7 @@ public actor XCloudAPIClient {
     private var currentPreferences = StreamPreferences()
     private var cachedDeviceInfo: String = ""
     private var didLogRawStartStreamRequest = false
+    private var didTraceMalformedSignalingReply = false
 
     /// Builds the `X-MS-Device-Info` payload that advertises the chosen spoofed browser profile.
     public static func makeDeviceInfo(
@@ -291,7 +292,9 @@ public actor XCloudAPIClient {
             )
         )
         let (postData, postResponse) = try await postRaw("\(sessionPath)/sdp", body: body)
-        if let immediateAnswer = try parseSDPResponse(data: postData, response: postResponse) {
+        // The reference clients ignore the POST reply and read the answer from the GET below, so
+        // a POST body that is not an answer just means "pending".
+        if let immediateAnswer = try pendingIfMalformed({ try parseSDPResponse(data: postData, response: postResponse) }) {
             return immediateAnswer
         }
 
@@ -312,7 +315,21 @@ public actor XCloudAPIClient {
     /// Reads the signaling endpoint after the offer POST when the server answers asynchronously.
     private func getSDPAnswer(sessionPath: String) async throws -> String? {
         let (data, response) = try await rawGet("\(sessionPath)/sdp")
-        return try parseSDPResponse(data: data, response: response)
+        return try pendingIfMalformed { try parseSDPResponse(data: data, response: response) }
+    }
+
+    /// A reply that is neither an answer nor a server error is treated as "not ready yet" (the
+    /// poll then times out with its own message) instead of failing the stream outright.
+    private func pendingIfMalformed<T>(_ parse: () throws -> T?) throws -> T? {
+        do {
+            return try parse()
+        } catch APIError.decodingError(let message) where message.hasPrefix("Malformed") {
+            if !didTraceMalformedSignalingReply {
+                didTraceMalformedSignalingReply = true
+                StreamTrace.shared.add("Unexpected signaling reply (treated as pending): \(message)")
+            }
+            return nil
+        }
     }
 
     /// Normalizes and posts local ICE candidates, then polls for the remote candidate set.
@@ -374,7 +391,7 @@ public actor XCloudAPIClient {
         let (data, response) = try await rawGet("\(sessionPath)/ice")
         guard let http = response as? HTTPURLResponse else { return nil }
         if http.statusCode == 204 { return nil }
-        return try parseICEResponse(data: data)
+        return try pendingIfMalformed { try parseICEResponse(data: data) }
     }
 
     public func sendMSALAuth(sessionPath: String, userToken: String) async throws {
@@ -435,7 +452,27 @@ public actor XCloudAPIClient {
         do {
             return try JSONDecoder().decode(responseType, from: data)
         } catch {
-            throw APIError.decodingError(error.localizedDescription)
+            throw APIError.decodingError("\(describeDecodingError(error)) | reply: \(truncatedBody(data, maxChars: 160))")
+        }
+    }
+
+    /// Names the field a reply failed on ("The data couldn't be read" says nothing useful).
+    private func describeDecodingError(_ error: any Error) -> String {
+        guard let decodingError = error as? DecodingError else { return error.localizedDescription }
+        func path(_ context: DecodingError.Context) -> String {
+            context.codingPath.map(\.stringValue).joined(separator: ".")
+        }
+        switch decodingError {
+        case .keyNotFound(let key, let context):
+            return "missing field '\(key.stringValue)' in '\(path(context))'"
+        case .valueNotFound(_, let context):
+            return "null field '\(path(context))'"
+        case .typeMismatch(_, let context):
+            return "unexpected type for '\(path(context))'"
+        case .dataCorrupted(let context):
+            return "unreadable data at '\(path(context))'"
+        @unknown default:
+            return error.localizedDescription
         }
     }
 
@@ -506,7 +543,7 @@ public actor XCloudAPIClient {
         do {
             return try JSONDecoder().decode(Res.self, from: responseData)
         } catch {
-            throw APIError.decodingError(error.localizedDescription)
+            throw APIError.decodingError("\(describeDecodingError(error)) | reply: \(truncatedBody(responseData, maxChars: 160))")
         }
     }
 
