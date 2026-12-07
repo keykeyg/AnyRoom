@@ -260,7 +260,7 @@ struct PSPairingView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Step 1 of 2: sign in to PlayStation Network")
                     .font(.system(size: ps(28), weight: .bold, design: .rounded))
-                Text("1. On your phone, sign in at playstation.com.\n2. Then scan this code to open Sony's sign-in code page.\n3. Copy the long code after \"npsso\" and paste it below with your iPhone's Apple TV keyboard.")
+                Text("Easiest: on your iPhone, open Anyroom > Xbox & PS5 > this PS5 > Sign in with PlayStation, then tap \"Copy sign-in code for Apple TV\" and paste it below with the Apple TV keyboard on your iPhone.\n\nOr: sign in at playstation.com in Chrome on your phone (Safari often won't hand the code over), then scan this code and copy the long value after \"npsso\".")
                     .font(.system(size: ps(22), weight: .medium, design: .rounded))
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("npsso code", text: $npsso)
@@ -311,6 +311,17 @@ struct PSPairingView: View {
                     .font(.system(size: ps(20), weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
             }
+            #if os(iOS)
+            if !npsso.isEmpty {
+                Button {
+                    UIPasteboard.general.string = npsso
+                    message = "Copied. On the Apple TV's pairing screen, paste it with the Apple TV keyboard on your iPhone."
+                } label: {
+                    Label("Copy sign-in code for Apple TV", systemImage: "appletv")
+                        .font(.system(size: ps(22), weight: .semibold, design: .rounded))
+                }
+            }
+            #endif
         }
     }
 }

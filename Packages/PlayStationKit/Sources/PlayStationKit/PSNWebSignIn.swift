@@ -15,6 +15,16 @@ struct PSNWebSignInView: View {
         NavigationStack {
             PSNWebView(checkToken: checkToken, onCode: onCode)
                 .ignoresSafeArea(edges: .bottom)
+                .safeAreaInset(edge: .top) {
+                    Text("Tap Sign In at the top of the page. Anyroom continues by itself once you're signed in.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                        .background(.bar)
+                }
                 .navigationTitle("PlayStation sign-in")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

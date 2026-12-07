@@ -86,7 +86,8 @@ struct CloudLibraryShellHost: View {
             onMoveFromSideRailToContent: handleMoveFromSideRailToContent,
             isSideRailExpanded: $focusState.isSideRailExpanded,
             forceCollapsedSideRail: false,
-            collapsedSelectedNavFocusable: false,
+            // Swiping left from the content enters (and opens) the side rail, not only Back/Menu.
+            collapsedSelectedNavFocusable: true,
             onExpansionChanged: { expanded in
                 focusState.isSideRailExpanded = expanded
             },

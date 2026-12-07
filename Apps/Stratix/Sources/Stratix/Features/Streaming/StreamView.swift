@@ -247,7 +247,7 @@ struct StreamView: View {
             VStack {
                 Spacer()
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Cloud Stream Failed")
+                    Text(failureTitle)
                         .font(.headline)
                         .foregroundStyle(.white)
                     Text(error.description)
@@ -313,16 +313,31 @@ struct StreamView: View {
         )
     }
 
+    private var failureTitle: String {
+        if case .home = context { return "Couldn't connect to your Xbox" }
+        return "Cloud stream failed"
+    }
+
     @MainActor
     private func startStreamIfNeeded() async {
         guard ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else {
             return
         }
-        await renderSurfaceCoordinator.startStream(
-            context: context,
-            streamController: streamController,
-            surfaceModel: surfaceModel
-        )
+        // The console/cloud handshake runs in its own task: SwiftUI cancels a view's `.task`
+        // when it re-renders the stream host, and that used to abort the connection
+        // ("unknown: cancelled"). Leaving the stream still stops it via stopStreaming().
+        let coordinator = renderSurfaceCoordinator
+        let controller = streamController
+        let model = surfaceModel
+        let launchContext = context
+        let launch = Task { @MainActor in
+            await coordinator.startStream(
+                context: launchContext,
+                streamController: controller,
+                surfaceModel: model
+            )
+        }
+        await launch.value
     }
 
     @MainActor
