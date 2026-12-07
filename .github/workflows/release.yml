@@ -18,6 +18,9 @@ on:
       runner:
         description: Build machine
         default: macos-15
+      platform:
+        description: tvos (Apple TV) or ios (iPhone / iPhone Duo)
+        default: tvos
 
 permissions:
   contents: write
@@ -28,8 +31,9 @@ concurrency:
 
 env:
   BUNDLE_ID: com.keyangodarzi.anyroom
-  PROFILE_NAME: anyroom tvos appstore
-  PROFILE_FILE: signing/anyroom_tvos.mobileprovision
+  PLATFORM: ${{ github.event.inputs.platform }}
+  PROFILE_NAME: anyroom ${{ github.event.inputs.platform }} appstore
+  PROFILE_FILE: signing/anyroom_${{ github.event.inputs.platform }}.mobileprovision
 
 jobs:
   preflight:
@@ -84,6 +88,10 @@ jobs:
             mkdir -p "$d"; cp "$PROFILE_FILE" "$d/$UUID.mobileprovision"
           done
 
+      - name: Add iPhone WebRTC
+        if: ${{ github.event.inputs.platform == 'ios' }}
+        run: bash Tools/webrtc-ios/merge.sh
+
       - name: Version and build number
         run: |
           PLIST=Apps/Stratix/Stratix/Info.plist
@@ -93,7 +101,7 @@ jobs:
       - name: Archive
         run: |
           xcodebuild -workspace Stratix.xcworkspace -scheme Stratix -configuration Release \
-            -destination 'generic/platform=tvOS' \
+            -destination "generic/platform=$([ "$PLATFORM" = ios ] && echo iOS || echo tvOS)" \
             -archivePath "$RUNNER_TEMP/Anyroom.xcarchive" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" DEVELOPMENT_TEAM="$TEAM_ID" \
@@ -119,11 +127,11 @@ jobs:
           PLIST
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Anyroom.xcarchive" \
             -exportPath "$RUNNER_TEMP/out" -exportOptionsPlist "$RUNNER_TEMP/export.plist"
-          mv "$RUNNER_TEMP"/out/*.ipa "$RUNNER_TEMP/out/Anyroom-tvOS-${{ github.run_number }}.ipa"
+          mv "$RUNNER_TEMP"/out/*.ipa "$RUNNER_TEMP/out/Anyroom-$PLATFORM-${{ github.run_number }}.ipa"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: anyroom-tvos-${{ github.run_number }}
+          name: anyroom-${{ github.event.inputs.platform }}-${{ github.run_number }}
           path: ${{ runner.temp }}/out/*.ipa
           retention-days: 30
 
@@ -131,9 +139,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="tvos-${{ github.event.inputs.version }}-${{ github.run_number }}"
+          TAG="$PLATFORM-${{ github.event.inputs.version }}-${{ github.run_number }}"
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Apple TV build ${{ github.event.inputs.version }} (${{ github.run_number }})" \
+            --title "$PLATFORM build ${{ github.event.inputs.version }} (${{ github.run_number }})" \
             --notes "Signed App Store build for TestFlight. Source: this commit." \
             "$RUNNER_TEMP"/out/*.ipa
 
@@ -148,7 +156,7 @@ jobs:
           fi
           mkdir -p ~/.appstoreconnect/private_keys
           printf '%s\n' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
-          xcrun altool --upload-app -t tvos -f "$RUNNER_TEMP"/out/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          xcrun altool --upload-app -t "$PLATFORM" -f "$RUNNER_TEMP"/out/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
           rm -rf ~/.appstoreconnect/private_keys
 
       - name: Remove keychain
