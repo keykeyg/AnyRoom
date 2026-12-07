@@ -70,7 +70,13 @@ final class MetalVideoRenderer: NSObject, RTCVideoRenderer, MTKViewDelegate, @un
     var outputTexture: MTLTexture?
     var outputSize: MTLSize = MTLSize(width: 0, height: 0, depth: 1)
 #if canImport(MetalFX)
-    var spatialScaler: (any MTLFXSpatialScaler)?
+    /// Held untyped because the tvOS 27 SDK marks MetalFX as tvOS 27.1+.
+    var spatialScalerStorage: AnyObject?
+    @available(tvOS 27.1, *)
+    var spatialScaler: (any MTLFXSpatialScaler)? {
+        get { spatialScalerStorage as? any MTLFXSpatialScaler }
+        set { spatialScalerStorage = newValue.map { $0 as AnyObject } }
+    }
     var spatialScalerOutputTexture: MTLTexture?
     var spatialScalerInputSize: MTLSize = MTLSize(width: 0, height: 0, depth: 1)
     var spatialScalerOutputSize: MTLSize = MTLSize(width: 0, height: 0, depth: 1)
