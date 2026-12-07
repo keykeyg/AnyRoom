@@ -196,7 +196,14 @@ struct CloudLibraryView: View {
 
     /// Hides the browse shell while the stream-priority mode owns the screen.
     static func rootShellVisibility(isStreamPriorityModeActive: Bool) -> RootShellVisibility {
-        if isStreamPriorityModeActive {
+        #if os(iOS)
+        // On iPhone the full-screen stream covers the shell anyway. Never blank the shell
+        // itself, so a stream that fails to appear can't leave an all-black app.
+        let hideShell = false
+        #else
+        let hideShell = isStreamPriorityModeActive
+        #endif
+        if hideShell {
             return .init(
                 opacity: 0,
                 allowsHitTesting: false,

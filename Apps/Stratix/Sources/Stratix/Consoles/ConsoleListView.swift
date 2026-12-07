@@ -7,13 +7,22 @@ import StratixCore
 import XCloudAPI
 import PlayStationKit
 
+/// The console stream currently presented full screen.
+struct PresentedHomeStream: Identifiable {
+    let console: RemoteConsole
+    var id: String { console.serverId }
+}
+
 /// Renders the available remote-play consoles and owns the console-to-stream modal transition.
 struct ConsoleListView: View {
     @Environment(ConsoleController.self) var consoleController
     @Environment(StreamController.self) var streamController
     @Environment(SettingsStore.self) var settingsStore
     var onRequestSideRailEntry: () -> Void = {}
-    @State var showingStream = false
+    /// The console whose stream is on screen. Presenting from this item hands the console to the
+    /// stream screen directly. The previous `isPresented` flag plus a separate optional console
+    /// let iOS build the screen from a stale (nil) console: an empty black screen with no way out.
+    @State var presentedStream: PresentedHomeStream?
     @State var selectedConsole: RemoteConsole?
     @State var showTroubleshootDetails = false
     @FocusState var focusedTarget: ConsoleFocusTarget?
@@ -43,18 +52,16 @@ struct ConsoleListView: View {
             .opacity(shellVisibility.opacity)
             .allowsHitTesting(shellVisibility.allowsHitTesting)
             .accessibilityHidden(shellVisibility.isAccessibilityHidden)
-            .fullScreenCover(isPresented: $showingStream, onDismiss: handleStreamDismissed) {
-                if let console = selectedConsole {
-                    StreamControllerInputHost(onOverlayToggle: {
-                        streamController.requestOverlayToggle()
-                    }) {
-                        StreamView(context: .home(console: console))
-                    }
-                    .ignoresSafeArea()
-                    .interactiveDismissDisabled(true)
-                    .onExitCommand {
-                        // Prevent controller back/menu from dismissing the stream modal.
-                    }
+            .fullScreenCover(item: $presentedStream, onDismiss: handleStreamDismissed) { presented in
+                StreamControllerInputHost(onOverlayToggle: {
+                    streamController.requestOverlayToggle()
+                }) {
+                    StreamView(context: .home(console: presented.console))
+                }
+                .ignoresSafeArea()
+                .interactiveDismissDisabled(true)
+                .onExitCommand {
+                    // Prevent controller back/menu from dismissing the stream modal.
                 }
             }
     }
@@ -65,7 +72,14 @@ struct ConsoleListView: View {
 
     /// Hides the console shell while stream-priority mode owns the screen.
     static func rootShellVisibility(isStreamPriorityModeActive: Bool) -> RootShellVisibility {
-        if isStreamPriorityModeActive {
+        #if os(iOS)
+        // On iPhone the full-screen stream covers the shell anyway. Never blank the shell
+        // itself, so a stream that fails to appear can't leave an all-black app.
+        let hideShell = false
+        #else
+        let hideShell = isStreamPriorityModeActive
+        #endif
+        if hideShell {
             return .init(
                 opacity: 0,
                 allowsHitTesting: false,
@@ -181,15 +195,15 @@ struct ConsoleListView: View {
     /// Starts the modal home-stream launch flow for the selected console.
     func launchHomeStream(_ console: RemoteConsole) {
         Task { @MainActor in
-            selectedConsole = await Self.prepareHomeStreamLaunch(
+            guard let launchConsole = await Self.prepareHomeStreamLaunch(
                 console: console,
-                isShowingStream: showingStream,
+                isShowingStream: presentedStream != nil,
                 enterPriorityMode: { context in
                     await streamController.enterStreamPriorityMode(context: context)
                 }
-            )
-            guard selectedConsole != nil else { return }
-            showingStream = true
+            ) else { return }
+            selectedConsole = launchConsole
+            presentedStream = PresentedHomeStream(console: launchConsole)
         }
     }
 
@@ -197,7 +211,7 @@ struct ConsoleListView: View {
     func handleStreamDismissed() {
         Task { @MainActor in
             selectedConsole = nil
-            showingStream = false
+            presentedStream = nil
             await Self.restoreShellAfterStreamDismissal(
                 stopStreaming: {
                     await streamController.stopStreaming()
