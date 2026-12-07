@@ -43,9 +43,13 @@ typedef struct {
 
 // The last lines libchiaki logged for the current session, shown on the "stream ended" screen so
 // a screenshot says what went wrong. In memory only.
-#define PYLUX_RECENT_LOG_CAPACITY 60
+#define PYLUX_RECENT_LOG_CAPACITY 400
 static os_unfair_lock s_recent_log_lock = OS_UNFAIR_LOCK_INIT;
 static NSMutableArray<NSString *> *s_recent_log;
+// A line repeated back to back (a retry loop) is kept once with a count, so a flood of one error
+// can't push the first, real one out of the trail.
+static NSString *s_recent_last_line;
+static NSUInteger s_recent_last_count;
 
 static void recent_log_add(ChiakiLogLevel level, const char *msg)
 {
@@ -59,9 +63,17 @@ static void recent_log_add(ChiakiLogLevel level, const char *msg)
     os_unfair_lock_lock(&s_recent_log_lock);
     if (!s_recent_log)
         s_recent_log = [NSMutableArray array];
-    [s_recent_log addObject:line];
-    if (s_recent_log.count > PYLUX_RECENT_LOG_CAPACITY)
-        [s_recent_log removeObjectsInRange:NSMakeRange(0, s_recent_log.count - PYLUX_RECENT_LOG_CAPACITY)];
+    if (s_recent_last_line && s_recent_log.count > 0 && [s_recent_last_line isEqualToString:line]) {
+        s_recent_last_count += 1;
+        s_recent_log[s_recent_log.count - 1] =
+            [NSString stringWithFormat:@"%@  (x%lu)", line, (unsigned long)s_recent_last_count];
+    } else {
+        s_recent_last_line = line;
+        s_recent_last_count = 1;
+        [s_recent_log addObject:line];
+        if (s_recent_log.count > PYLUX_RECENT_LOG_CAPACITY)
+            [s_recent_log removeObjectsInRange:NSMakeRange(0, s_recent_log.count - PYLUX_RECENT_LOG_CAPACITY)];
+    }
     os_unfair_lock_unlock(&s_recent_log_lock);
 }
 
@@ -77,6 +89,8 @@ void chiaki_session_bridge_clear_recent_log(void)
 {
     os_unfair_lock_lock(&s_recent_log_lock);
     [s_recent_log removeAllObjects];
+    s_recent_last_line = nil;
+    s_recent_last_count = 0;
     os_unfair_lock_unlock(&s_recent_log_lock);
 }
 

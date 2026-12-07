@@ -10,6 +10,31 @@ import UIKit
 import GameController
 #endif
 
+/// How the 16:9 stream is fitted to a screen of another shape (the Duo's inner display is squarer).
+enum StreamDisplayMode: String, CaseIterable {
+    case fit
+    case fill
+    case stretch
+
+    static let storageKey = "anyroom.xbox.displayMode"
+
+    var label: String {
+        switch self {
+        case .fit: return "Fit"
+        case .fill: return "Fill"
+        case .stretch: return "Stretch"
+        }
+    }
+
+    var next: StreamDisplayMode {
+        switch self {
+        case .fit: return .fill
+        case .fill: return .stretch
+        case .stretch: return .fit
+        }
+    }
+}
+
 #if os(tvOS) && canImport(UIKit) && canImport(GameController)
 /// Root modal host for stream screens.
 /// Uses GCEventViewController as the presented root to intercept controller menu/back presses
@@ -108,34 +133,125 @@ final class StreamControllerInputViewController<Content: View>: GCEventViewContr
     }
 }
 #else
-/// iPhone: there's no Play/Pause button, so a small ••• button opens the stream menu
-/// (controller buttons still go to the game).
+import GameController
+import PlayStationKit
+import StratixCore
+import StratixModels
+
+/// iPhone: there's no Siri Remote, so the stream gets a small control strip (on-screen controller
+/// on/off, screen fit, stream menu) and, when no controller is paired, an on-screen controller.
 struct StreamControllerInputHost<Content: View>: View {
     let onOverlayToggle: (() -> Void)?
     let content: Content
+
+    @Environment(InputController.self) private var inputController
+    @Environment(StreamController.self) private var streamController
+    @AppStorage(StreamDisplayMode.storageKey) private var displayModeRaw = StreamDisplayMode.fit.rawValue
+    @State private var showTouchControls = GCController.controllers().isEmpty
 
     init(onOverlayToggle: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
         self.onOverlayToggle = onOverlayToggle
         self.content = content()
     }
 
+    private var displayMode: StreamDisplayMode {
+        StreamDisplayMode(rawValue: displayModeRaw) ?? .fit
+    }
+
     var body: some View {
         content
-            .overlay(alignment: .topTrailing) {
-                if let onOverlayToggle {
-                    Button(action: onOverlayToggle) {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 36, height: 36)
-                            .background(.black.opacity(0.35), in: Circle())
-                    }
-                    .accessibilityLabel("Stream menu")
-                    .padding(12)
+            .overlay {
+                // Hidden while the stream menu is open so the menu can be tapped.
+                if showTouchControls, !streamController.isStreamOverlayVisible {
+                    TouchControllerOverlay(
+                        onChange: sendTouchState,
+                        onHomeTap: { inputController.sendTouchControllerHomeTap() }
+                    )
+                    .ignoresSafeArea()
+                }
+            }
+            .overlay(alignment: .topTrailing) { controlStrip }
+            .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in
+                showTouchControls = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in
+                if GCController.controllers().isEmpty {
+                    showTouchControls = true
                 }
             }
             .statusBarHidden()
             .persistentSystemOverlays(.hidden)
+    }
+
+    private var controlStrip: some View {
+        HStack(spacing: 4) {
+            stripButton(
+                systemImage: showTouchControls ? "gamecontroller.fill" : "gamecontroller",
+                label: "On-screen controller"
+            ) {
+                showTouchControls.toggle()
+            }
+            Button {
+                displayModeRaw = displayMode.next.rawValue
+            } label: {
+                Text(displayMode.label)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(minWidth: 52, minHeight: 34)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Screen fit: \(displayMode.label)")
+            if let onOverlayToggle {
+                stripButton(systemImage: "ellipsis", label: "Stream menu", action: onOverlayToggle)
+            }
+        }
+        .padding(.horizontal, 6)
+        .background(.black.opacity(0.45), in: Capsule())
+        .padding(10)
+    }
+
+    private func stripButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: 38, height: 34)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// Maps the on-screen controller to the Xbox input frame (triggers are full presses).
+    private func sendTouchState(_ state: TouchPadState) {
+        var buttons: GamepadButtons = []
+        for button in state.buttons {
+            switch button {
+            case .a: buttons.insert(.a)
+            case .b: buttons.insert(.b)
+            case .x: buttons.insert(.x)
+            case .y: buttons.insert(.y)
+            case .dpadUp: buttons.insert(.dpadUp)
+            case .dpadDown: buttons.insert(.dpadDown)
+            case .dpadLeft: buttons.insert(.dpadLeft)
+            case .dpadRight: buttons.insert(.dpadRight)
+            case .leftShoulder: buttons.insert(.leftShoulder)
+            case .rightShoulder: buttons.insert(.rightShoulder)
+            case .leftStickClick: buttons.insert(.leftThumb)
+            case .rightStickClick: buttons.insert(.rightThumb)
+            case .menu: buttons.insert(.menu)
+            case .view: buttons.insert(.view)
+            case .leftTrigger, .rightTrigger, .home: break
+            }
+        }
+        inputController.sendTouchControllerFrame(
+            buttons: buttons,
+            leftThumb: SIMD2(Float(state.leftStick.x), Float(state.leftStick.y)),
+            rightThumb: SIMD2(Float(state.rightStick.x), Float(state.rightStick.y)),
+            triggers: SIMD2(
+                state.buttons.contains(.leftTrigger) ? 1 : 0,
+                state.buttons.contains(.rightTrigger) ? 1 : 0
+            )
+        )
     }
 }
 #endif

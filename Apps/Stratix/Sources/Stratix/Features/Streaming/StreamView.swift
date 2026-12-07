@@ -23,6 +23,7 @@ struct StreamView: View {
     @State private var renderSurfaceCoordinator = RenderSurfaceCoordinator()
     @State private var rendererAttachmentCoordinator = RendererAttachmentCoordinator()
     @State private var failureDetails: [StreamTrace.Entry] = []
+    @AppStorage(StreamDisplayMode.storageKey) private var displayModeRaw = StreamDisplayMode.fit.rawValue
 
     /// Reads the current stream-related user settings from the shared settings store.
     private var streamSettings: SettingsStore.StreamSettings {
@@ -213,7 +214,7 @@ struct StreamView: View {
     }
 
     /// Creates the active WebRTC-backed video surface with the current renderer callbacks attached.
-    private func videoSurface(proxy: GeometryProxy) -> some View {
+    private var rawVideoSurface: some View {
         WebRTCVideoSurfaceView(
             videoTrack: surfaceModel.videoTrack,
             attachmentCoordinator: rendererAttachmentCoordinator,
@@ -224,8 +225,47 @@ struct StreamView: View {
                 showStatsHUD: { showStatsHUD }
             )
         )
-        .padding(safeAreaPercent < 100 ? videoInset(containerWidth: proxy.size.width) : 0)
-        .ignoresSafeArea(edges: safeAreaPercent >= 100 ? .all : [])
+    }
+
+    /// Places the 16:9 video on the screen. On a screen of another shape (the Duo's inner
+    /// display) "fit" leaves bars, "fill" zooms until the bars are gone (the sides are cropped),
+    /// and "stretch" fills the screen without cropping. One view with different sizes, so
+    /// switching modes never rebuilds the video surface.
+    private func videoSurface(proxy: GeometryProxy) -> some View {
+        #if os(tvOS)
+        rawVideoSurface
+            .padding(safeAreaPercent < 100 ? videoInset(containerWidth: proxy.size.width) : 0)
+            .ignoresSafeArea(edges: safeAreaPercent >= 100 ? .all : [])
+        #else
+        let container = proxy.size
+        let streamAspect: CGFloat = 16.0 / 9.0
+        let fitWidth = max(1, min(container.width, container.height * streamAspect))
+        let fitHeight = fitWidth / streamAspect
+        let mode = StreamDisplayMode(rawValue: displayModeRaw) ?? .fit
+
+        var frameWidth = fitWidth
+        var frameHeight = fitHeight
+        var scaleX: CGFloat = 1
+        var scaleY: CGFloat = 1
+        switch mode {
+        case .fit:
+            break
+        case .fill:
+            let zoom = max(container.width / fitWidth, container.height / fitHeight)
+            frameWidth = fitWidth * zoom
+            frameHeight = fitHeight * zoom
+        case .stretch:
+            scaleX = container.width / fitWidth
+            scaleY = container.height / fitHeight
+        }
+
+        return rawVideoSurface
+            .frame(width: frameWidth, height: frameHeight)
+            .scaleEffect(x: scaleX, y: scaleY)
+            .frame(width: container.width, height: container.height)
+            .clipped()
+            .ignoresSafeArea()
+        #endif
     }
 
     @ViewBuilder

@@ -123,6 +123,7 @@ public final class InputController {
     @ObservationIgnored private var activeStreamingSession: (any StreamingSessionFacade)?
     @ObservationIgnored private var activeInputQueue: InputQueue?
     @ObservationIgnored private var didConfigureControllerObservers = false
+    @ObservationIgnored private var touchControllerAnnounced = false
     init() {}
 
     func attach(_ dependencies: any InputControllerDependencies) {
@@ -280,6 +281,44 @@ public final class InputController {
     func clearStreamingInputBindings() {
         activeStreamingSession = nil
         activeInputQueue = nil
+        touchControllerAnnounced = false
+    }
+
+    // MARK: - On-screen controller (iPhone)
+
+    /// Sends the on-screen controller's current state to the console, as gamepad 0.
+    /// Thumbstick axes use the stream's convention: right and down are positive.
+    public func sendTouchControllerFrame(
+        buttons: GamepadButtons,
+        leftThumb: SIMD2<Float>,
+        rightThumb: SIMD2<Float>,
+        triggers: SIMD2<Float>
+    ) {
+        guard let queue = activeInputQueue else { return }
+        if !touchControllerAnnounced {
+            // The console ignores input from a gamepad it hasn't been told about.
+            touchControllerAnnounced = true
+            activeStreamingSession?.setGamepadConnectionState(index: 0, connected: true)
+        }
+        queue.enqueueGamepadFrame(
+            GamepadInputFrame(
+                gamepadIndex: 0,
+                buttons: buttons,
+                leftThumb: leftThumb,
+                rightThumb: rightThumb,
+                triggers: triggers
+            )
+        )
+    }
+
+    /// Taps the Xbox (guide) button from the on-screen controller.
+    public func sendTouchControllerHomeTap() {
+        guard let queue = activeInputQueue else { return }
+        if !touchControllerAnnounced {
+            touchControllerAnnounced = true
+            activeStreamingSession?.setGamepadConnectionState(index: 0, connected: true)
+        }
+        injectNexusTap(into: queue)
     }
 
     func resetForSignOut() {
@@ -308,7 +347,9 @@ public final class InputController {
         var previousAPressed = false
         var previousBPressed = false
         var chordRecognizer = ChordRecognizer(definitions: [
-            ChordDefinition(buttons: [.leftShoulder, .rightShoulder], holdDurationMs: 0, action: .toggleStatsHUD)
+            // Held, not tapped: LB+RB together is a normal in-game press, and an instant chord
+            // kept switching the stats overlay on by accident.
+            ChordDefinition(buttons: [.leftShoulder, .rightShoulder], holdDurationMs: 1500, action: .toggleStatsHUD)
         ])
         let comboInterpreter = HoldComboCommandInterpreter { [weak self] command in
             guard let self else { return }

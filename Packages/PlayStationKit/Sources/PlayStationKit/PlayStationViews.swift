@@ -394,6 +394,7 @@ struct PSStreamScreen: View {
     @State private var lastDropped: UInt64?
     @State private var pin = ""
     @State private var exited = false
+    @State private var copiedLog = false
 
     init(console: PSConsole, connectInfo: StreamConnectInfo, onExit: @escaping @MainActor () -> Void) {
         self.console = console
@@ -494,12 +495,15 @@ struct PSStreamScreen: View {
         }
     }
 
-    /// The most useful recent engine lines: errors and warnings first, then the last few steps.
+    /// The engine's trail around the FIRST problem: a few steps before it and what followed.
+    /// (The last errors are usually just fallout from the first one.)
     private var failureLogLines: [String] {
         let all = chiaki_session_bridge_recent_log()
-        let problems = all.filter { $0.hasPrefix("E ") || $0.hasPrefix("W ") }.suffix(8)
-        let lastSteps = all.suffix(4).filter { !problems.contains($0) }
-        return Array(problems) + lastSteps
+        guard let firstProblem = all.firstIndex(where: { $0.hasPrefix("E ") || $0.hasPrefix("W ") }) else {
+            return Array(all.suffix(12))
+        }
+        let start = max(0, firstProblem - 6)
+        return Array(all[start...].prefix(20))
     }
 
     private func failure(_ title: String, detail: String) -> some View {
@@ -524,6 +528,15 @@ struct PSStreamScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
             }
+            #if os(iOS)
+            Button {
+                UIPasteboard.general.string = chiaki_session_bridge_recent_log().joined(separator: "\n")
+                copiedLog = true
+            } label: {
+                Label(copiedLog ? "Copied. Paste it in the chat." : "Copy full details", systemImage: "doc.on.doc")
+            }
+            .psPhoneControl()
+            #endif
             Button("Back") { exit() }
                 .psPhoneControl(prominent: true)
         }
